@@ -39,8 +39,10 @@ public:
   unsigned firstManual() const;
   unsigned switchCount() const;
   unsigned enclosureCount() const;
+  unsigned stopCount() const;
+  void setStop(unsigned zeroBasedIndex,bool enabled);
   Registration registration() const; // Serialized caller; allocates.
-  bool readRegistration(std::span<std::uint8_t>,std::span<std::uint8_t>) const noexcept;
+  bool readRegistration(std::span<std::uint8_t>,std::span<std::uint8_t>,std::span<std::uint8_t> stops={}) const noexcept;
   // Serialized exclusive owner. Validate/apply to a prepared instance, clear
   // voices and restart enabled effects. Discard/reload on unexpected failure.
   void restoreRegistration(const Registration &);

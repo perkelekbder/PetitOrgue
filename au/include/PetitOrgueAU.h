@@ -26,10 +26,10 @@ inline constexpr AudioUnitPropertyID boundControlEvent=64006;
 inline constexpr AudioUnitPropertyID asyncOrganRequest=64007;
 inline constexpr AudioUnitPropertyID asyncLoadStatus=64008; // Retained CFDictionary.
 inline constexpr AudioUnitPropertyID cancelAsyncLoad=64009; // Set CFStringRef Token.
-inline constexpr UInt32 switchControl=0,expressionControl=1;
+inline constexpr UInt32 switchControl=0,expressionControl=1,stopControl=2;
 struct BoundControlEvent {
   std::uint64_t session,generation;
-  UInt32 offset,kind,index,value; // Switch index is one-based; expression zero-based.
+  UInt32 offset,kind,index,value; // Switch index is one-based; expression and flat stop indices zero-based.
 };
 static_assert(sizeof(BoundControlEvent)==32);
 struct Routing {

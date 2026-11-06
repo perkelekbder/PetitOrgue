@@ -20,6 +20,7 @@
 #include "model/GOSoundingPipe.h"
 #include <bit>
 #include "model/GOSwitch.h"
+#include "model/GOStop.h"
 #include "model/GOWindchest.h"
 #include "model/GOOrganLifecycleListener.h"
 #include "sound/GOSoundOrganEngine.h"
@@ -45,6 +46,7 @@ struct Engine::Impl {
   runtime::Context context;
   runtime::Context *callContext() { return settings.mode!=RenderMode::Reference ? &context : nullptr; }
   std::vector<float> scratch;
+  std::vector<GOStop *> stops;
   ~Impl() {
     if (sound.IsStreaming()) sound.SetStreaming(false);
     if (sound.IsUsed()) sound.SetUsed(false);
@@ -88,6 +90,8 @@ struct Engine::Impl {
       wind->AddEnclosure(master); wind->AddEnclosure(enclosure);
     }
     model.LoadCmbButtons(reader);
+    for(unsigned m=model.GetFirstManualIndex();m<model.GetODFManualCount();++m)
+      for(unsigned n=0;n<model.GetManual(m)->GetStopCount();++n)stops.push_back(model.GetManual(m)->GetStop(n));
     for (auto object : model.GetCacheObjects()) {
       check();
       if (!object->InitWithoutExc())
@@ -162,6 +166,10 @@ InstrumentInfo Engine::instrumentInfo() const {
   for(unsigned n=model.GetFirstManualIndex();n<model.GetODFManualCount();++n) {
     auto *m=model.GetManual(n);
     info.manuals.push_back({n,m->GetFirstAccessibleKeyMIDINoteNumber(),m->GetNumberOfAccessibleKeys(),m->GetName().ToStdString(wxConvUTF8)});
+    for(unsigned s=0;s<m->GetStopCount();++s) {
+      auto *stop=m->GetStop(s);
+      info.stops.push_back({unsigned(info.stops.size()),n,s+1,stop->GetName().ToStdString(wxConvUTF8),stop->IsReadOnly()});
+    }
   }
   for(unsigned n=0;n<model.GetSwitchCount();++n) {
     auto *s=model.GetSwitch(n);
@@ -175,24 +183,37 @@ unsigned Engine::manualCount() const { return requireLoaded().model.GetODFManual
 unsigned Engine::firstManual() const { return requireLoaded().model.GetFirstManualIndex(); }
 unsigned Engine::switchCount() const { return requireLoaded().model.GetSwitchCount(); }
 unsigned Engine::enclosureCount() const { return requireLoaded().model.GetEnclosureCount(); }
-bool Engine::readRegistration(std::span<std::uint8_t> switches,std::span<std::uint8_t> expression) const noexcept {
+unsigned Engine::stopCount() const {return requireLoaded().stops.size();}
+void Engine::setStop(unsigned index,bool enabled) {
+  auto &i=requireLoaded();runtime::Scope scope(i.callContext());
+  if(index>=i.stops.size() || i.stops[index]->IsReadOnly())throw std::invalid_argument("Invalid or derived stop");
+  i.stops[index]->SetButtonState(enabled);
+}
+bool Engine::readRegistration(std::span<std::uint8_t> switches,std::span<std::uint8_t> expression,std::span<std::uint8_t> stops) const noexcept {
   if(!impl_ || switches.size()!=impl_->model.GetSwitchCount() || expression.size()!=impl_->model.GetEnclosureCount())return false;
+  if(!stops.empty() && stops.size()!=impl_->stops.size())return false;
+  for(unsigned n=0;n<stops.size();++n)stops[n]=impl_->stops[n]->IsEngaged();
   for(unsigned n=0;n<switches.size();++n)switches[n]=impl_->model.GetSwitch(n)->IsEngaged();
   for(unsigned n=0;n<expression.size();++n)expression[n]=impl_->model.GetEnclosureElement(n)->GetEnclosureValue();
   return true;
 }
 Registration Engine::registration() const {
-  Registration r;r.switches.resize(switchCount());r.expression.resize(enclosureCount());
-  if(!readRegistration(r.switches,r.expression))throw std::logic_error("Registration shape changed");return r;
+  Registration r;r.switches.resize(switchCount());r.expression.resize(enclosureCount());r.stops.resize(stopCount());r.hasStops=true;
+  if(!readRegistration(r.switches,r.expression,r.stops))throw std::logic_error("Registration shape changed");return r;
 }
 void Engine::restoreRegistration(const Registration &r) {
   auto &i=requireLoaded();
   if(i.settings.mode==RenderMode::Reference || r.switches.size()!=switchCount() || r.expression.size()!=enclosureCount() ||
+     (r.hasStops && (r.stops.size()!=stopCount() || std::any_of(r.stops.begin(),r.stops.end(),[](auto v){return v>1;}))) ||
      std::any_of(r.switches.begin(),r.switches.end(),[](auto v){return v>1;}) ||
      std::any_of(r.expression.begin(),r.expression.end(),[](auto v){return v>127;}))throw std::invalid_argument("Incompatible registration");
   for(unsigned n=0;n<r.expression.size();++n)setExpression(n,r.expression[n]);
   for(unsigned n=0;n<r.switches.size();++n)setSwitch(n+1,r.switches[n]);
-  if(!reset() || registration()!=r)throw std::invalid_argument("Registration cannot be reproduced by this organ");
+  if(r.hasStops)for(unsigned n=0;n<r.stops.size();++n)if(!i.stops[n]->IsReadOnly())setStop(n,r.stops[n]);
+  if(!reset())throw std::invalid_argument("Registration reset failed");
+  const auto actual=registration();
+  if(actual.switches!=r.switches || actual.expression!=r.expression || (r.hasStops && actual.stops!=r.stops))
+    throw std::invalid_argument("Registration cannot be reproduced by this organ");
 }
 void Engine::note(unsigned manual, unsigned key, unsigned velocity) {
   auto &i = requireLoaded();

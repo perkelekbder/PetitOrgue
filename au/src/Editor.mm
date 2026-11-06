@@ -36,6 +36,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSScrollView *_scroll;
   POEditorDocument *_document;
   NSMutableArray<POEditorSwitch *> *_switches;
+  NSMutableArray<POEditorSwitch *> *_stops;
   NSMutableArray<POEditorSlider *> *_sliders;
   NSTimer *_timer;
   NSOpenPanel *_panel;
@@ -57,7 +58,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill];NSRectFill(dirty); }
 - (instancetype)initWithUnit:(AudioUnit)unit {
   if(!(self=[super initWithFrame:NSMakeRect(0,0,760,600)]))return nil;
-  _unit=unit;_switches=[NSMutableArray array];_sliders=[NSMutableArray array];
+  _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_sliders=[NSMutableArray array];
   _title=label(@"Petit Orgue",NSMakeRect(20,16,720,30),22);_title.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];[self addSubview:_title];
   NSTextField *subtitle=label(@"Load an organ, then play from your MIDI track.",NSMakeRect(20,51,720,20));subtitle.textColor=NSColor.secondaryLabelColor;[self addSubview:subtitle];
   _path=[[NSTextField alloc] initWithFrame:NSMakeRect(20,82,430,26)];_path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";_path.autoresizingMask=NSViewWidthSizable;[self addSubview:_path];
@@ -109,6 +110,10 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   api::BoundControlEvent e{sender.session,sender.generation,0,api::switchControl,UInt32(sender.tag),UInt32(sender.state==NSControlStateValueOn)};
   [self submit:e];
 }
+- (void)stopChanged:(POEditorSwitch *)sender {
+  api::BoundControlEvent e{sender.session,sender.generation,0,api::stopControl,UInt32(sender.tag),UInt32(sender.state==NSControlStateValueOn)};
+  [self submit:e];
+}
 - (void)expressionChanged:(POEditorSlider *)sender {
   api::BoundControlEvent e{sender.session,sender.generation,0,api::expressionControl,UInt32(sender.tag),UInt32(sender.integerValue)};
   [self submit:e];
@@ -119,10 +124,19 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   [self refresh];
 }
 - (void)rebuild:(NSDictionary *)metadata {
-  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_sliders removeAllObjects];
+  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_stops removeAllObjects];[_sliders removeAllObjects];
   const uint64_t session=std::strtoull([metadata[@"ControlSession"] UTF8String],nullptr,10),generation=std::strtoull([metadata[@"ConfiguredGeneration"] UTF8String],nullptr,10);
   CGFloat y=14,width=_scroll.contentSize.width-28;
   for(NSDictionary *m in metadata[@"Manuals"]){NSString *text=[NSString stringWithFormat:@"%@ · MIDI %@–%ld",m[@"Name"],m[@"FirstMIDINote"],[m[@"FirstMIDINote"] integerValue]+[m[@"KeyCount"] integerValue]-1];[_document addSubview:label(text,NSMakeRect(14,y,width,22))];y+=26;}
+  for(NSDictionary *manual in metadata[@"Manuals"]){
+    NSArray *stops=[metadata[@"Stops"] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *stop,NSDictionary *bindings){return [stop[@"Manual"] isEqual:manual[@"Index"]];}]];
+    if(!stops.count)continue;
+    y+=10;[_document addSubview:label([NSString stringWithFormat:@"%@ · Stops",manual[@"Name"]],NSMakeRect(14,y,width,24),15)];y+=30;
+    for(NSDictionary *s in stops){
+      POEditorSwitch *b=[[POEditorSwitch alloc] initWithFrame:NSMakeRect(14,y,width,26)];[b setButtonType:NSButtonTypeSwitch];b.title=s[@"Name"];b.tag=[s[@"Index"] integerValue];b.session=session;b.generation=generation;b.target=self;b.action=@selector(stopChanged:);b.autoresizingMask=NSViewWidthSizable;b.identifier=[NSString stringWithFormat:@"stop-%ld",b.tag];b.toolTip=[s[@"ReadOnly"] boolValue] ? @"Derived from other controls" : nil;
+      [_document addSubview:b];[_stops addObject:b];y+=30;
+    }
+  }
   y+=10;[_document addSubview:label(@"Switches",NSMakeRect(14,y,width,24),15)];y+=30;
   if(![metadata[@"Switches"] count]){[_document addSubview:label(@"This organ has no exposed switch controls.",NSMakeRect(14,y,width,22))];y+=30;}
   for(NSDictionary *s in metadata[@"Switches"]){
@@ -154,10 +168,12 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   BOOL ready=[m[@"Loaded"] boolValue] && ![m[@"ConfiguredGeneration"] isEqual:@"0"] && [m[@"ConfiguredGeneration"] isEqual:m[@"InstalledGeneration"]];
   _title.stringValue=[m[@"Name"] length] ? m[@"Name"] : @"Petit Orgue";
   _status.textColor=(!loading && _error) ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
-  _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
+  _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
   NSArray *switchValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Switches"] : nil;
   NSArray *expressionValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Expression"] : nil;
+  NSArray *stopValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Stops"] : nil;
+  for(POEditorSwitch *b in _stops){NSUInteger n=NSUInteger(b.tag);b.enabled=ready && ![m[@"Stops"][n][@"ReadOnly"] boolValue];if(n<stopValues.count)b.state=[stopValues[n] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;}
   NSArray *descriptors=m[@"Switches"];
   for(NSUInteger n=0;n<_switches.count;++n){POEditorSwitch *b=_switches[n];b.enabled=ready && ![descriptors[n][@"ReadOnly"] boolValue];if(n<switchValues.count)b.state=[switchValues[n] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;}
   for(POEditorSlider *s in _sliders){s.enabled=ready;if(NSUInteger(s.tag)<expressionValues.count)s.integerValue=[expressionValues[s.tag] integerValue];}

@@ -16,6 +16,11 @@ struct SwitchInfo {
   bool readOnly;
   int associatedManual; // -1 means global.
 };
+struct StopInfo {
+  unsigned index,manual,number; // Flat zero-based index; manual index; one-based manual stop.
+  std::string name;
+  bool readOnly;
+};
 struct EnclosureInfo {
   unsigned index; // Zero-based engine expression index.
   std::string name;
@@ -26,6 +31,7 @@ struct InstrumentInfo {
   double tailSeconds=0; // Conservative prepared sample-release estimate.
   std::vector<ManualInfo> manuals;
   std::vector<SwitchInfo> switches;
+  std::vector<StopInfo> stops;
   std::vector<EnclosureInfo> enclosures;
 };
 }
