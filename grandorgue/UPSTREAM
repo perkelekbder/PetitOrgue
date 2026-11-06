@@ -1,0 +1,8 @@
+GrandOrgue source subset for Petit Orgue
+Repository: https://github.com/GrandOrgue/grandorgue
+Revision: 071ae7840ce3ae10d26c69384899f071653bd9cd
+
+Only production engine translation units and supporting headers are vendored.
+Files in this directory retain their upstream content and notices.
+Petit Orgue adaptations are in engine/overrides and engine/adapt_runtime.py.
+ZitaConvolver sources and their GPLv3 license are under submodules/ZitaConvolver.

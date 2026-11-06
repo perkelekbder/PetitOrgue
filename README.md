@@ -1,0 +1,129 @@
+# Petit Orgue
+
+Petit Orgue is a native macOS Audio Unit instrument that brings GrandOrgue's sampled pipe organs into Logic Pro.
+
+Made by **Yevhenii Zhytniuk**, keyboardist in **IGNEA**.
+
+Load a GrandOrgue `.organ` file, choose your registration, and play or record it from a MIDI track. Petit Orgue uses GrandOrgue's organ engine inside a plug-in, with a native interface for loading organs, switching exposed controls, and adjusting expression.
+
+If you find a bug or have a feature request, please [open a GitHub issue](https://github.com/perkelekbder/PetitOrgue/issues).
+
+If you'd like to support me, check out my melodic metal band, IGNEA. If that's your kind of music, consider [becoming a patron](https://www.patreon.com/cw/helleignea)—you'll also get access to more than five years of backstage content.
+
+Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code.
+
+## Current milestone
+
+- Native AUv2 stereo instrument for Apple Silicon Macs
+- GrandOrgue-based sample playback inside Logic Pro
+- Native editor with an organ file picker, switch controls, and expression sliders
+- Background organ loading with progress and cancellation
+- Keep playing the current organ while a replacement prepares
+- Save and recall the organ path, MIDI routing, switches, and expression with the host project
+- Let Logic detect unsaved changes after editing a switch or expression control
+- Sample-accurate MIDI event timing and zero declared plug-in latency
+- A 256-voice engine configuration and stereo output
+- Organ-dependent audio-tail reporting
+- Tested Logic playback, project recall, and offline/realtime bouncing with the bundled demo organ
+- Passed Apple's strict Audio Unit validation in both in-process and out-of-process modes for the recorded development build
+
+This is a development build. The current interface exposes the engine's switch and expression controls; it does not reproduce GrandOrgue's graphical organ console. Standard Audio Unit parameter automation and independent controls for every stop or coupler are not implemented.
+
+## Connect Logic
+
+### 1. Install the instrument
+
+1. Build `PetitOrgue.component` using the instructions below, or use a component supplied with a release.
+2. In Finder, choose **Go → Go to Folder…** and enter `~/Library/Audio/Plug-Ins/Components/`.
+3. Create the `Components` folder if it does not exist, then copy `PetitOrgue.component` into it.
+4. Open or restart **Logic Pro** so it can discover the instrument.
+
+The current development component is ad-hoc signed. Developer ID signing, notarization, Intel support, and a minimum supported macOS version have not been qualified.
+
+### 2. Add Petit Orgue to a track
+
+1. Open your Logic project and create a **Software Instrument** track.
+2. Open the track's instrument slot.
+3. Choose **AU Instruments → Petit Orgue → Prototype → Stereo**; the current development build is listed as **Prototype**.
+4. Open the plug-in window to see the organ controls.
+
+### 3. Load an organ
+
+1. Keep the organ's `.organ` file and its sample folders together in their original layout.
+2. Click **Browse…** and select the `.organ` file, or enter its path and click **Load**.
+3. Wait for the status to show **Ready**. Larger organs can take time to prepare; **Cancel** stops a pending load.
+4. Enable the organ's relevant switches and adjust its expression controls.
+5. Play from your MIDI keyboard or add notes to the Logic track.
+
+The default routing sends MIDI channel 1 to the organ's first manual. The current editor has no MIDI routing panel; other manuals require routing configured through the plug-in's host/API state.
+
+## Organ compatibility
+
+Petit Orgue loads GrandOrgue organ definition files and their samples. Keep the full sample set available on disk; selecting an `.organ` file alone does not copy its samples into the plug-in or Logic project.
+
+The bundled GrandOrgue demo is the reference instrument used for the recorded tests. Compatibility with every third-party sample set and every sandboxed host configuration has not been established. Sample sets have their own licenses and are not automatically covered by Petit Orgue's license.
+
+## Switches and expression
+
+The editor lists the loaded organ's exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
+
+If a replacement organ fails to load or you cancel before it is published, the current organ stays available. Click **Unload** to release the selected organ.
+
+## Save and recall
+
+Save your Logic project to retain the organ path, routing, switch states, and expression values. Changes to switches and expression notify Logic that the project needs saving.
+
+Organ paths are currently absolute. If you move a project to another Mac or relocate a sample set, copy the organ and all its samples separately, then select its new `.organ` location and save the project again.
+
+## Bounce audio
+
+Petit Orgue supports offline and realtime rendering. Both produced identical PCM samples in the recorded demo-organ comparison.
+
+Logic's **Include Audio Tail** option can still end an export before the organ's quiet decay has finished, despite the plug-in reporting its estimated tail. Set a bounce range with enough time after the final note when you need the complete release.
+
+## Build and run
+
+Building currently requires an Apple Silicon Mac, Apple's command-line development tools, CMake 3.24 or newer, Python 3, and the Homebrew development packages used by the engine:
+
+```sh
+brew install cmake pkgconf wxwidgets wavpack fftw yaml-cpp
+```
+
+Clone the repository:
+
+```sh
+git clone https://github.com/perkelekbder/PetitOrgue.git
+cd PetitOrgue
+```
+
+The required GrandOrgue and ZitaConvolver source files are included. No submodule initialization, separate GrandOrgue checkout, or sample organ is needed to build the Audio Unit. GrandOrgue is pinned to revision `071ae7840ce3ae10d26c69384899f071653bd9cd`; provenance is recorded in [grandorgue/UPSTREAM](grandorgue/UPSTREAM).
+
+From the project folder, build the component:
+
+```sh
+cmake -S au -B build/au-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/au-release --target PetitOrgueAU --parallel 6
+```
+
+The resulting instrument is `build/au-release/PetitOrgue.component`. Its required third-party runtime libraries and license notices are bundled automatically. Follow the installation steps above to use it in Logic.
+
+The repository contains production sources and build files. To check an installed component with Apple's Audio Unit validator:
+
+```sh
+auval -v aumu PtOg PtOr -strict
+auval -v aumu PtOg PtOr -strict -oop
+```
+
+Run these after copying the built component into your user Audio Unit folder and allowing macOS to discover it. To play the instrument, supply your own compatible GrandOrgue sample set.
+
+## Share with friends
+
+Share a compatible component together with its license notices and access to the complete corresponding source, or share this repository for friends who want to build it themselves.
+
+Keep organ sample sets separate and respect their individual licenses when sharing them. Logic projects currently refer to sample sets by their location on disk.
+
+## License
+
+The combined Petit Orgue Audio Unit is licensed under the [GNU General Public License, version 3 or later](LICENSE). GrandOrgue is GPL-2.0-or-later, and the linked ZitaConvolver code is GPL-3.0-or-later. GrandOrgue's original license and ASIO/VST exception are preserved in [engine/LICENSE](engine/LICENSE); that exception does not cover ZitaConvolver or other separately licensed dependencies.
+
+Petit Orgue is derived from [GrandOrgue](https://github.com/GrandOrgue/grandorgue). Original copyright notices and [contributor credits](engine/UPSTREAM_AUTHORS) are retained. Commercial distribution is permitted under the GPL; distributed derivative works must meet its license and corresponding-source requirements. Third-party libraries and organ sample sets retain their own licenses.

@@ -1,0 +1,23 @@
+/*
+ * Copyright 2006 Milan Digital Audio LLC
+ * Copyright 2009-2025 GrandOrgue contributors (see AUTHORS)
+ * License GPL-2.0 or later
+ * (https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).
+ */
+
+#ifndef GODEFS_H
+#define GODEFS_H
+
+#define GITHUB_PROJECT "@GITHUB_PROJECT@"
+#define APP_VERSION "v@FULL_VERSION@"
+#define APP_WIN_VERSION @NUM_WIN_VERSION@
+
+/* Value which is used to identify a valid cached organ data file. 
+  It must be changed every time when the cache structure is modefied
+*/
+#define GRANDORGUE_CACHE_MAGIC 0x12341237
+
+#cmakedefine HAVE_ATOMIC
+#cmakedefine HAVE_MUTEX
+
+#endif

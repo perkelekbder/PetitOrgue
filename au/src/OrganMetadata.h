@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "PresetState.h"
+#include "petitorgue/InstrumentInfo.h"
+
+namespace petitorgue::au::metadata {
+using state::Owned;
+inline Owned<CFMutableDictionaryRef> dictionary() {
+  Owned<CFMutableDictionaryRef> d(CFDictionaryCreateMutable(nullptr,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
+  if(!d)throw std::bad_alloc();return d;
+}
+inline void text(CFMutableDictionaryRef d,CFStringRef key,const std::string &value) {
+  Owned<CFStringRef> s(CFStringCreateWithBytes(nullptr,reinterpret_cast<const UInt8 *>(value.data()),value.size(),kCFStringEncodingUTF8,false));
+  if(!s)throw std::bad_alloc();CFDictionarySetValue(d,key,s.get());
+}
+inline void boolean(CFMutableDictionaryRef d,CFStringRef key,bool value) {CFDictionarySetValue(d,key,value ? kCFBooleanTrue : kCFBooleanFalse);}
+template<class List,class Convert> void list(CFMutableDictionaryRef d,CFStringRef key,const List &items,Convert convert) {
+  Owned<CFMutableArrayRef> array(CFArrayCreateMutable(nullptr,items.size(),&kCFTypeArrayCallBacks));if(!array)throw std::bad_alloc();
+  for(const auto &item:items){auto row=dictionary();convert(row.get(),item);CFArrayAppendValue(array.get(),row.get());}
+  CFDictionarySetValue(d,key,array.get());
+}
+// Independent immutable property-list snapshot. Generation tokens are decimal
+// strings so every UInt64 value survives XML/binary/JavaScript round trips.
+inline CFDictionaryRef encode(const std::string &path,bool prepared,const std::optional<InstrumentInfo> &info,
+                              std::uint64_t configured,std::uint64_t installed,std::uint64_t session) {
+  auto root=dictionary();state::number(root.get(),CFSTR("Version"),2);
+  text(root.get(),CFSTR("ControlSession"),std::to_string(session));
+  text(root.get(),CFSTR("OrganPath"),path);boolean(root.get(),CFSTR("Prepared"),prepared);boolean(root.get(),CFSTR("Loaded"),bool(info));
+  text(root.get(),CFSTR("ConfiguredGeneration"),std::to_string(configured));text(root.get(),CFSTR("InstalledGeneration"),std::to_string(installed));
+  const InstrumentInfo empty;const auto &i=info ? *info : empty;text(root.get(),CFSTR("Name"),i.name);
+  list(root.get(),CFSTR("Manuals"),i.manuals,[](auto d,const ManualInfo &m){
+    state::number(d,CFSTR("Index"),m.index);text(d,CFSTR("Name"),m.name);
+    state::number(d,CFSTR("FirstMIDINote"),m.firstMidiNote);state::number(d,CFSTR("KeyCount"),m.keyCount);
+  });
+  list(root.get(),CFSTR("Switches"),i.switches,[](auto d,const SwitchInfo &s){
+    state::number(d,CFSTR("Number"),s.number);text(d,CFSTR("Name"),s.name);boolean(d,CFSTR("ReadOnly"),s.readOnly);
+    state::number(d,CFSTR("AssociatedManual"),s.associatedManual);
+  });
+  list(root.get(),CFSTR("Enclosures"),i.enclosures,[](auto d,const EnclosureInfo &e){
+    state::number(d,CFSTR("Index"),e.index);text(d,CFSTR("Name"),e.name);boolean(d,CFSTR("Internal"),e.internal);
+    state::number(d,CFSTR("Minimum"),0);state::number(d,CFSTR("Maximum"),127);
+  });
+  auto result=CFPropertyListCreateDeepCopy(nullptr,root.get(),kCFPropertyListImmutable);
+  if(!result)throw std::bad_alloc();return static_cast<CFDictionaryRef>(result);
+}
+}

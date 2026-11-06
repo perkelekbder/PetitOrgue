@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#import <AppKit/AppKit.h>
+#import <AudioToolbox/AUCocoaUIView.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include "Editor.h"
+#include "PetitOrgueAU.h"
+#include <cstdlib>
+namespace api=petitorgue::au;
+
+@interface POEditorDocument : NSView @end
+@implementation POEditorDocument
+- (BOOL)isFlipped{return YES;}
+@end
+@interface POEditorSwitch : NSButton
+@property(nonatomic) uint64_t session;
+@property(nonatomic) uint64_t generation;
+@end
+@implementation POEditorSwitch @end
+@interface POEditorSlider : NSSlider
+@property(nonatomic) uint64_t session;
+@property(nonatomic) uint64_t generation;
+@end
+@implementation POEditorSlider @end
+
+static NSDictionary *readDictionary(AudioUnit unit,AudioUnitPropertyID property){
+  CFDictionaryRef value=nullptr;UInt32 size=sizeof(value);
+  if(AudioUnitGetProperty(unit,property,kAudioUnitScope_Global,0,&value,&size))return nil;
+  return CFBridgingRelease(value);
+}
+static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
+  NSTextField *v=[NSTextField labelWithString:text];v.frame=frame;v.font=[NSFont systemFontOfSize:size];v.autoresizingMask=NSViewWidthSizable;return v;
+}
+@interface PetitOrgueEditorV1 : NSView {
+  AudioUnit _unit;
+  NSTextField *_path,*_status,*_title;
+  NSScrollView *_scroll;
+  POEditorDocument *_document;
+  NSMutableArray<POEditorSwitch *> *_switches;
+  NSMutableArray<POEditorSlider *> *_sliders;
+  NSTimer *_timer;
+  NSOpenPanel *_panel;
+  NSString *_identity,*_error;
+  NSString *_loadToken;
+  NSProgressIndicator *_progress;
+  NSButton *_cancel;
+}
+- (instancetype)initWithUnit:(AudioUnit)unit;
+- (void)refresh;
+- (void)loadPath:(NSString *)path;
+- (void)submit:(api::BoundControlEvent)event;
+- (void)rebuild:(NSDictionary *)metadata;
+- (void)cancelLoad:(id)sender;
+@end
+@implementation PetitOrgueEditorV1
+- (BOOL)isFlipped{return YES;}
+- (BOOL)isOpaque{return YES;}
+- (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill];NSRectFill(dirty); }
+- (instancetype)initWithUnit:(AudioUnit)unit {
+  if(!(self=[super initWithFrame:NSMakeRect(0,0,760,600)]))return nil;
+  _unit=unit;_switches=[NSMutableArray array];_sliders=[NSMutableArray array];
+  _title=label(@"Petit Orgue",NSMakeRect(20,16,720,30),22);_title.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];[self addSubview:_title];
+  NSTextField *subtitle=label(@"Load an organ, then play from your MIDI track.",NSMakeRect(20,51,720,20));subtitle.textColor=NSColor.secondaryLabelColor;[self addSubview:subtitle];
+  _path=[[NSTextField alloc] initWithFrame:NSMakeRect(20,82,430,26)];_path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";_path.autoresizingMask=NSViewWidthSizable;[self addSubview:_path];
+  _path.cell.usesSingleLineMode=YES;_path.cell.scrollable=YES;_path.lineBreakMode=NSLineBreakByTruncatingMiddle;
+  NSArray *titles=@[@"Browse…",@"Load",@"Unload"];NSArray *actions=@[NSStringFromSelector(@selector(browse:)),NSStringFromSelector(@selector(load:)),NSStringFromSelector(@selector(unload:))];
+  CGFloat positions[]={460,560,640};CGFloat widths[]={90,70,100};
+  for(unsigned n=0;n<3;++n){NSButton *b=[NSButton buttonWithTitle:titles[n] target:self action:NSSelectorFromString(actions[n])];b.frame=NSMakeRect(positions[n],82,widths[n],26);b.autoresizingMask=NSViewMinXMargin;b.identifier=@[@"browse",@"load",@"unload"][n];[self addSubview:b];}
+  _progress=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20,120,610,12)];_progress.minValue=0;_progress.maxValue=1;_progress.autoresizingMask=NSViewWidthSizable;_progress.hidden=YES;[self addSubview:_progress];
+  _cancel=[NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelLoad:)];_cancel.frame=NSMakeRect(640,114,100,26);_cancel.autoresizingMask=NSViewMinXMargin;_cancel.identifier=@"cancelLoad";_cancel.hidden=YES;[self addSubview:_cancel];
+  _status=label(@"No organ selected.",NSMakeRect(20,144,720,38));_status.lineBreakMode=NSLineBreakByWordWrapping;_status.maximumNumberOfLines=2;_status.identifier=@"status";[self addSubview:_status];
+  _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,190,720,390)];_scroll.hasVerticalScroller=YES;_scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;_scroll.borderType=NSBezelBorder;
+  _document=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,700,410)];_document.autoresizingMask=NSViewWidthSizable;_scroll.documentView=_document;[self addSubview:_scroll];
+  [self refresh];return self;
+}
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow];[_timer invalidate];_timer=nil;
+  if(self.window){__weak PetitOrgueEditorV1 *weakSelf=self;_timer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *){[weakSelf refresh];}];[NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];[self refresh];}
+  else {[_panel cancel:nil];_panel=nil;[_progress stopAnimation:nil];[self cancelLoad:nil];}
+}
+- (void)dealloc {[_timer invalidate];[_panel cancel:nil];}
+- (void)browse:(id)sender {
+  if(_panel || !self.window)return;
+  _panel=[NSOpenPanel openPanel];_panel.canChooseDirectories=NO;_panel.allowsMultipleSelection=NO;
+  _panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"organ"] ?: UTTypeData];
+  __weak PetitOrgueEditorV1 *weakSelf=self;
+  [_panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
+    PetitOrgueEditorV1 *view=weakSelf;if(!view)return;
+    NSURL *url=view->_panel.URL;view->_panel=nil;
+    if(response==NSModalResponseOK && view.window && url)[view loadPath:url.path];
+  }];
+}
+- (void)load:(id)sender {[self loadPath:_path.stringValue];}
+- (void)unload:(id)sender {[self loadPath:@""];}
+- (void)loadPath:(NSString *)path {
+  NSString *token=NSUUID.UUID.UUIDString;
+  NSDictionary *request=@{@"Path":path,@"Token":token};CFDictionaryRef value=(__bridge CFDictionaryRef)request;
+  const auto status=AudioUnitSetProperty(_unit,api::asyncOrganRequest,kAudioUnitScope_Global,0,&value,sizeof(value));
+  _error=status ? [NSString stringWithFormat:@"Could not load the organ (error %d). The previous selection is kept.",int(status)] : nil;
+  if(!status){_path.stringValue=path;_loadToken=token;}
+  [self refresh];
+}
+- (void)cancelLoad:(id)sender {
+  if(!_loadToken)return;CFStringRef token=(__bridge CFStringRef)_loadToken;
+  const auto result=AudioUnitSetProperty(_unit,api::cancelAsyncLoad,kAudioUnitScope_Global,0,&token,sizeof(token));
+  _loadToken=nil;if(!result)_error=@"Loading cancelled. The previous selection is kept.";
+  if(self.window)[self refresh];
+}
+- (void)switchChanged:(POEditorSwitch *)sender {
+  api::BoundControlEvent e{sender.session,sender.generation,0,api::switchControl,UInt32(sender.tag),UInt32(sender.state==NSControlStateValueOn)};
+  [self submit:e];
+}
+- (void)expressionChanged:(POEditorSlider *)sender {
+  api::BoundControlEvent e{sender.session,sender.generation,0,api::expressionControl,UInt32(sender.tag),UInt32(sender.integerValue)};
+  [self submit:e];
+}
+- (void)submit:(api::BoundControlEvent)event {
+  const auto status=AudioUnitSetProperty(_unit,api::boundControlEvent,kAudioUnitScope_Global,0,&event,sizeof(event));
+  _error=status ? @"The organ changed or is busy. Wait for it to be ready, then try again." : nil;
+  [self refresh];
+}
+- (void)rebuild:(NSDictionary *)metadata {
+  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_sliders removeAllObjects];
+  const uint64_t session=std::strtoull([metadata[@"ControlSession"] UTF8String],nullptr,10),generation=std::strtoull([metadata[@"ConfiguredGeneration"] UTF8String],nullptr,10);
+  CGFloat y=14,width=_scroll.contentSize.width-28;
+  for(NSDictionary *m in metadata[@"Manuals"]){NSString *text=[NSString stringWithFormat:@"%@ · MIDI %@–%ld",m[@"Name"],m[@"FirstMIDINote"],[m[@"FirstMIDINote"] integerValue]+[m[@"KeyCount"] integerValue]-1];[_document addSubview:label(text,NSMakeRect(14,y,width,22))];y+=26;}
+  y+=10;[_document addSubview:label(@"Switches",NSMakeRect(14,y,width,24),15)];y+=30;
+  if(![metadata[@"Switches"] count]){[_document addSubview:label(@"This organ has no exposed switch controls.",NSMakeRect(14,y,width,22))];y+=30;}
+  for(NSDictionary *s in metadata[@"Switches"]){
+    POEditorSwitch *b=[[POEditorSwitch alloc] initWithFrame:NSMakeRect(14,y,width,26)];[b setButtonType:NSButtonTypeSwitch];b.title=s[@"Name"];b.tag=[s[@"Number"] integerValue];b.session=session;b.generation=generation;b.target=self;b.action=@selector(switchChanged:);b.autoresizingMask=NSViewWidthSizable;b.identifier=[NSString stringWithFormat:@"switch-%ld",b.tag];b.toolTip=[s[@"ReadOnly"] boolValue] ? @"Derived from other controls" : nil;
+    [_document addSubview:b];[_switches addObject:b];y+=30;
+  }
+  y+=12;[_document addSubview:label(@"Expression",NSMakeRect(14,y,width,24),15)];y+=30;
+  for(NSDictionary *e in metadata[@"Enclosures"]){
+    [_document addSubview:label(e[@"Name"],NSMakeRect(14,y,width,22))];y+=24;
+    POEditorSlider *s=[[POEditorSlider alloc] initWithFrame:NSMakeRect(14,y,width,24)];s.minValue=0;s.maxValue=127;s.continuous=NO;s.tag=[e[@"Index"] integerValue];s.session=session;s.generation=generation;s.target=self;s.action=@selector(expressionChanged:);s.autoresizingMask=NSViewWidthSizable;s.identifier=[NSString stringWithFormat:@"expression-%ld",s.tag];s.accessibilityLabel=e[@"Name"];
+    [_document addSubview:s];[_sliders addObject:s];y+=38;
+  }
+  _document.frame=NSMakeRect(0,0,_scroll.contentSize.width,MAX(y+14,_scroll.contentSize.height));
+}
+- (void)refresh {
+  NSDictionary *load=readDictionary(_unit,api::asyncLoadStatus);
+  BOOL loading=[load[@"State"] isEqual:@"Queued"] || [load[@"State"] isEqual:@"Preparing"];
+  if(_loadToken && !loading && ![load[@"State"] isEqual:@"Selected"] && [_loadToken isEqual:load[@"Token"]]) {
+    if([load[@"State"] isEqual:@"Failed"])_error=[NSString stringWithFormat:@"Could not load the organ (error %@). The previous selection is kept.",load[@"Error"]];
+    else if([load[@"State"] isEqual:@"Cancelled"])_error=@"Loading cancelled. The previous selection is kept.";
+    _loadToken=nil;
+  }
+  _progress.hidden=!loading;_cancel.hidden=!loading;_cancel.enabled=loading && [_loadToken isEqual:load[@"Token"]];
+  if(loading){double total=[load[@"Total"] doubleValue];_progress.indeterminate=total<=0;if(total>0){[_progress stopAnimation:nil];_progress.doubleValue=MIN(1.0,[load[@"Completed"] doubleValue]/total);}else [_progress startAnimation:nil];}
+  else [_progress stopAnimation:nil];
+  NSDictionary *m=readDictionary(_unit,api::organMetadata);if(!m)return;
+  NSString *identity=[NSString stringWithFormat:@"%@/%@/%@",m[@"ControlSession"],m[@"ConfiguredGeneration"],m[@"OrganPath"]];
+  if(![_identity isEqual:identity]){_identity=identity;[self rebuild:m];if(!_path.currentEditor && !loading)_path.stringValue=m[@"OrganPath"] ?: @"";}
+  BOOL ready=[m[@"Loaded"] boolValue] && ![m[@"ConfiguredGeneration"] isEqual:@"0"] && [m[@"ConfiguredGeneration"] isEqual:m[@"InstalledGeneration"]];
+  _title.stringValue=[m[@"Name"] length] ? m[@"Name"] : @"Petit Orgue";
+  _status.textColor=(!loading && _error) ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
+  _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
+  NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
+  NSArray *switchValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Switches"] : nil;
+  NSArray *expressionValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Expression"] : nil;
+  NSArray *descriptors=m[@"Switches"];
+  for(NSUInteger n=0;n<_switches.count;++n){POEditorSwitch *b=_switches[n];b.enabled=ready && ![descriptors[n][@"ReadOnly"] boolValue];if(n<switchValues.count)b.state=[switchValues[n] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;}
+  for(POEditorSlider *s in _sliders){s.enabled=ready;if(NSUInteger(s.tag)<expressionValues.count)s.integerValue=[expressionValues[s.tag] integerValue];}
+}
+@end
+
+@interface PetitOrgueViewFactoryV1 : NSObject <AUCocoaUIBase> @end
+@implementation PetitOrgueViewFactoryV1
+- (unsigned)interfaceVersion{return 0;}
+- (NSString *)description{return [@"Petit Orgue organ controls" copy];}
+- (NSView *)uiViewForAudioUnit:(AudioUnit)unit withSize:(NSSize)size {
+  if(!NSThread.isMainThread || !unit)return nil;return [[PetitOrgueEditorV1 alloc] initWithUnit:unit];
+}
+@end
+OSStatus petitOrgueCopyEditorInfo(AudioUnitCocoaViewInfo &info){
+  @autoreleasepool {
+    NSURL *url=[NSBundle bundleForClass:PetitOrgueViewFactoryV1.class].bundleURL;if(!url)return kAudioUnitErr_InvalidPropertyValue;
+    info.mCocoaAUViewBundleLocation=(CFURLRef)CFBridgingRetain(url);
+    info.mCocoaAUViewClass[0]=(CFStringRef)CFBridgingRetain(NSStringFromClass(PetitOrgueViewFactoryV1.class));return noErr;
+  }
+}
