@@ -48,6 +48,7 @@ struct Unit {
   api::RenderNotifications renderNotifications;
   struct ObservedState {
     bool valid=false,hasJob=false;
+    UInt32 offline=0;
     std::string path,token,name;
     api::Routing routing=api::defaultRouting();
     std::optional<Registration> registration;
@@ -63,6 +64,9 @@ struct Unit {
   AudioStreamBasicDescription format{48000,kAudioFormatLinearPCM,
     kAudioFormatFlagIsFloat|kAudioFormatFlagIsPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
   UInt32 maxFrames=4096;
+  // Host execution context, deliberately excluded from the organ preset.
+  std::atomic<UInt32> offlineRender{0};
+  static_assert(std::atomic<UInt32>::is_always_lock_free);
   Float64 tailEstimate=0; // Maximum prepared estimate until uninitialization.
   void retainTailEstimate() noexcept {if(metadata)tailEstimate=std::max(tailEstimate,metadata->tailSeconds);}
   api::Routing routing=api::defaultRouting();
@@ -103,7 +107,7 @@ struct Unit {
     captureRegistration();
     ObservedState next;next.valid=true;next.path=path;next.name=presetName;next.routing=routing;next.registration=registration;
     next.restore=stateRestoreRevision;next.session=controlSession;next.configured=configuredGeneration;next.installed=host ? host->installedGeneration() : 0;
-    next.tail=tailEstimate;next.rate=format.mSampleRate;next.maximum=maxFrames;next.error=lastError.load();
+    next.offline=offlineRender.load(std::memory_order_relaxed);next.tail=tailEstimate;next.rate=format.mSampleRate;next.maximum=maxFrames;next.error=lastError.load();
     if(loadJob){next.hasJob=true;next.token=loadJob->token;next.phase=loadJob->phase;next.loadError=loadJob->error;next.completed=loadJob->progress.completed.load();next.total=loadJob->progress.total.load();}
     using L=api::PropertyListeners;L::Mask result=0;
     const bool first=!observed.valid;
@@ -122,6 +126,7 @@ struct Unit {
       result|=L::bit(kAudioUnitProperty_PresentPreset);
     if(first || next.installed!=observed.installed)result|=L::bit(api::installedGeneration);
     if(pathChanged || first || next.configured!=observed.configured || next.installed!=observed.installed || next.session!=observed.session)result|=L::bit(api::organMetadata);
+    if(first || next.offline!=observed.offline)result|=L::bit(kAudioUnitProperty_OfflineRender);
     if(first || next.tail!=observed.tail)result|=L::bit(kAudioUnitProperty_TailTime);
     if(first || next.rate!=observed.rate)result|=L::bit(kAudioUnitProperty_SampleRate)|L::bit(kAudioUnitProperty_StreamFormat);
     if(first || next.maximum!=observed.maximum)result|=L::bit(kAudioUnitProperty_MaximumFramesPerSlice);
@@ -290,6 +295,7 @@ OSStatus propertyInfo(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Aud
     case kAudioUnitProperty_ClassInfoFromDocument:bytes=sizeof(CFDictionaryRef);write=true;break;
     case kAudioUnitProperty_PresentPreset:bytes=sizeof(AUPreset);write=true;break;
     case kAudioUnitProperty_CocoaUI:bytes=sizeof(AudioUnitCocoaViewInfo);break;
+    case kAudioUnitProperty_OfflineRender:
     case kAudioUnitProperty_MaximumFramesPerSlice:bytes=sizeof(UInt32);write=true;break;
     case kAudioUnitProperty_SupportedNumChannels:bytes=sizeof(AUChannelInfo);break;
     case kAudioUnitProperty_TailTime:
@@ -350,6 +356,7 @@ OSStatus getProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     case kAudioUnitProperty_ElementCount:return put(data,size,UInt32(scope==kAudioUnitScope_Input ? 0 : 1));
     case kAudioUnitProperty_StreamFormat:return put(data,size,u.format);
     case kAudioUnitProperty_SampleRate:return put(data,size,u.format.mSampleRate);
+    case kAudioUnitProperty_OfflineRender:return put(data,size,u.offlineRender.load(std::memory_order_relaxed));
     case kAudioUnitProperty_MaximumFramesPerSlice:return put(data,size,u.maxFrames);
     case kAudioUnitProperty_SupportedNumChannels:return put(data,size,AUChannelInfo{0,2});
     case kAudioUnitProperty_TailTime:return put(data,size,u.tailEstimate);
@@ -395,6 +402,10 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
       return u.enqueue({e.offset,HostEventType::Switch,e.number,e.enabled,0});
     }
     std::lock_guard configuration(u.configurationMutex);
+    if(id==kAudioUnitProperty_OfflineRender) {
+      UInt32 value;std::memcpy(&value,data,sizeof(value));
+      u.offlineRender.store(value ? 1u : 0u,std::memory_order_relaxed);return noErr;
+    }
     if(id==kAudioUnitProperty_PresentPreset) {
       AUPreset preset;std::memcpy(&preset,data,sizeof(preset));std::string name;
       if(preset.presetNumber>=0 || !api::state::readText(preset.presetName,name))return kAudioUnitErr_InvalidPropertyValue;
@@ -460,7 +471,7 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     }
     return kAudioUnitErr_InvalidProperty;
   });
-  if(!result && (id==kAudioUnitProperty_MaximumFramesPerSlice || id==kAudioUnitProperty_StreamFormat || id==kAudioUnitProperty_SampleRate || id==kAudioUnitProperty_PresentPreset))
+  if(!result && (id==kAudioUnitProperty_OfflineRender || id==kAudioUnitProperty_MaximumFramesPerSlice || id==kAudioUnitProperty_StreamFormat || id==kAudioUnitProperty_SampleRate || id==kAudioUnitProperty_PresentPreset))
     return guard([&]() -> OSStatus {unit(self).notifications.synchronize();return noErr;});
   return result;
 }

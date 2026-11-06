@@ -24,7 +24,7 @@ public:
     kAudioUnitProperty_MaximumFramesPerSlice,kAudioUnitProperty_LastRenderError,
     kAudioUnitProperty_ParameterList,kAudioUnitProperty_Latency,kAudioUnitProperty_TailTime,
     kMusicDeviceProperty_InstrumentCount,kAudioUnitProperty_CocoaUI,
-    kAudioUnitProperty_ElementCount,kAudioUnitProperty_PresentPreset
+    kAudioUnitProperty_ElementCount,kAudioUnitProperty_PresentPreset,kAudioUnitProperty_OfflineRender
   };
   static constexpr Mask bit(AudioUnitPropertyID id) noexcept {
     for(unsigned n=0;n<std::size(properties);++n)if(properties[n]==id)return Mask{1}<<n;

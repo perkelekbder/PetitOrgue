@@ -23,6 +23,7 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 - Let Logic detect unsaved changes after editing a switch or expression control
 - Sample-accurate MIDI event timing and zero declared plug-in latency
 - A 256-voice engine configuration and stereo output
+- Host offline-render mode reporting, independent of saved organ state
 - Organ-dependent audio-tail reporting
 - Tested Logic playback, project recall, and offline/realtime bouncing with the bundled demo organ
 - Passed Apple's strict Audio Unit validation in both in-process and out-of-process modes for the recorded development build
@@ -77,7 +78,7 @@ Organ paths are currently absolute. If you move a project to another Mac or relo
 
 ## Bounce audio
 
-Petit Orgue supports offline and realtime rendering. Both produced identical PCM samples in the recorded demo-organ comparison.
+Petit Orgue supports offline and realtime rendering. The host can select the standard Audio Unit offline-render mode; both modes use the same audio engine and preserve the same sound. The mode belongs to the host session and is kept separate from saved organ settings. Both modes produced identical PCM samples in the recorded demo-organ comparison.
 
 Logic's **Include Audio Tail** option can still end an export before the organ's quiet decay has finished, despite the plug-in reporting its estimated tail. Set a bounce range with enough time after the final note when you need the complete release.
 
