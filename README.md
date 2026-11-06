@@ -64,6 +64,12 @@ Petit Orgue loads GrandOrgue organ definition files and their samples. Keep the 
 
 The bundled GrandOrgue demo is the reference instrument used for the recorded tests. Compatibility with every third-party sample set and every sandboxed host configuration has not been established. Sample sets have their own licenses and are not automatically covered by Petit Orgue's license.
 
+## Organ loading errors
+
+A failed background load now shows the engine’s error description alongside the Audio Unit error number. Hover over the status message to read the full description. The previous organ stays available after a failed replacement.
+
+`Operation not permitted` means macOS denied the host access to the selected location. Entering a path does not grant file access. If a sample set in Downloads remains inaccessible, copy it with its sample folders into a location Logic can already read, then select the `.organ` file there. A Documents-folder copy of Friesach was used to investigate this case. Sample folders are not copied into Logic projects automatically.
+
 ## Stops, switches and expression
 
 The editor lists stops grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.

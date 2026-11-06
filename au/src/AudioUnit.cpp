@@ -34,7 +34,7 @@ std::uint64_t acquireControlSession() noexcept {
 struct Unit {
   enum class LoadPhase {Queued,Preparing,Succeeded,Selected,Cancelled,Failed};
   struct LoadJob {
-    std::string path,token;
+    std::string path,token,errorMessage;
     HostSettings settings;
     std::uint64_t session=0;
     LoadPhase phase=LoadPhase::Queued; // Protected by configurationMutex.
@@ -145,6 +145,13 @@ struct Unit {
     {std::lock_guard lock(configurationMutex);stopping=true;invalidateLoad();loaderWake.notify_one();}
     if(loader.joinable())loader.join(); // No worker may outlive the component.
   }
+  void failLoad(const std::shared_ptr<LoadJob> &job,const char *message) {
+    std::lock_guard lock(configurationMutex);
+    if(job->progress.cancelled.load())return;
+    job->phase=LoadPhase::Failed;job->error=kAudioUnitErr_FailedInitialization;
+    // Reporting a failure must not fail again when memory is exhausted.
+    try{job->errorMessage.assign(message);}catch(...){job->errorMessage.clear();}
+  }
   void loadLoop() noexcept {
     for(;;) {
       std::shared_ptr<LoadJob> job;InstrumentHost::Retired retired;
@@ -172,9 +179,12 @@ struct Unit {
         // Candidate/model cleanup occurs after releasing configurationMutex.
       } catch(const LoadCancelled &) {
         std::lock_guard lock(configurationMutex);job->phase=LoadPhase::Cancelled;
+      } catch(const std::bad_alloc &) {
+        failLoad(job,"Not enough memory to load this organ.");
+      } catch(const std::exception &error) {
+        failLoad(job,error.what());
       } catch(...) {
-        std::lock_guard lock(configurationMutex);
-        if(!job->progress.cancelled.load()){job->phase=LoadPhase::Failed;job->error=kAudioUnitErr_FailedInitialization;}
+        failLoad(job,"The organ engine failed without an error description.");
       }
     }
   }
@@ -341,6 +351,7 @@ OSStatus getProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
       const char *phase="Idle";
       if(job)switch(job->phase){case Unit::LoadPhase::Queued:phase="Queued";break;case Unit::LoadPhase::Preparing:phase="Preparing";break;case Unit::LoadPhase::Succeeded:phase="Succeeded";break;case Unit::LoadPhase::Selected:phase="Selected";break;case Unit::LoadPhase::Cancelled:phase="Cancelled";break;case Unit::LoadPhase::Failed:phase="Failed";break;}
       api::metadata::text(d.get(),CFSTR("State"),phase);api::metadata::text(d.get(),CFSTR("Token"),job ? job->token : "");api::metadata::text(d.get(),CFSTR("Path"),job ? job->path : "");
+      api::metadata::text(d.get(),CFSTR("Message"),job ? job->errorMessage : "");
       api::state::number(d.get(),CFSTR("Completed"),job ? job->progress.completed.load() : 0);api::state::number(d.get(),CFSTR("Total"),job ? job->progress.total.load() : 0);api::state::number(d.get(),CFSTR("Error"),job ? job->error : 0);
       auto result=static_cast<CFDictionaryRef>(CFPropertyListCreateDeepCopy(nullptr,d.get(),kCFPropertyListImmutable));if(!result)throw std::bad_alloc();return put(data,size,result);
     }

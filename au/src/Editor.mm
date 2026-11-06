@@ -155,7 +155,10 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSDictionary *load=readDictionary(_unit,api::asyncLoadStatus);
   BOOL loading=[load[@"State"] isEqual:@"Queued"] || [load[@"State"] isEqual:@"Preparing"];
   if(_loadToken && !loading && ![load[@"State"] isEqual:@"Selected"] && [_loadToken isEqual:load[@"Token"]]) {
-    if([load[@"State"] isEqual:@"Failed"])_error=[NSString stringWithFormat:@"Could not load the organ (error %@). The previous selection is kept.",load[@"Error"]];
+    if([load[@"State"] isEqual:@"Failed"]){
+      NSString *detail=[load[@"Message"] isKindOfClass:NSString.class] ? load[@"Message"] : @"";
+      _error=detail.length ? [NSString stringWithFormat:@"Could not load: %@ (error %@). The previous selection is kept.",detail,load[@"Error"]] : [NSString stringWithFormat:@"Could not load the organ (error %@). The previous selection is kept.",load[@"Error"]];
+    }
     else if([load[@"State"] isEqual:@"Cancelled"])_error=@"Loading cancelled. The previous selection is kept.";
     _loadToken=nil;
   }
@@ -169,6 +172,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   _title.stringValue=[m[@"Name"] length] ? m[@"Name"] : @"Petit Orgue";
   _status.textColor=(!loading && _error) ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
   _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
+  _status.toolTip=_status.stringValue;
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
   NSArray *switchValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Switches"] : nil;
   NSArray *expressionValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Expression"] : nil;

@@ -3,6 +3,9 @@
 #include "RuntimeContext.h"
 #include <algorithm>
 #include <cstdint>
+#include <cerrno>
+#include <fstream>
+#include <system_error>
 #include <stdexcept>
 #include <vector>
 #include "config/GOConfig.h"
@@ -68,6 +71,10 @@ struct Engine::Impl {
     config.SetAudioGroups({"Main"});
     // Read ODF directly. Do not auto-import desktop CMB/global preferences or
     // resolve per-user cache/settings paths as part of a plug-in load.
+    // Capture the OS failure before wx logging can obscure errno (for example,
+    // a host denied access to a protected sample-set directory).
+    {std::ifstream readable(path,std::ios::binary);
+      if(!readable){const auto error=errno;throw std::runtime_error("Cannot read organ definition: " + path.string() + ": " + std::error_code(error,std::generic_category()).message());}}
     GOConfigFileReader odf;
     if (!odf.Read(wxString(path.string()))) throw std::runtime_error("Cannot read organ definition: " + path.string());
     GOConfigReaderDB database;
