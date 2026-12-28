@@ -21,6 +21,11 @@ struct StopInfo {
   std::string name;
   bool readOnly;
 };
+struct CouplerInfo {
+  unsigned index,manual,number; // Flat index, source manual, one-based ODF coupler number.
+  std::string name;
+  bool readOnly;
+};
 struct EnclosureInfo {
   unsigned index; // Zero-based engine expression index.
   std::string name;
@@ -32,6 +37,7 @@ struct InstrumentInfo {
   std::vector<ManualInfo> manuals;
   std::vector<SwitchInfo> switches;
   std::vector<StopInfo> stops;
+  std::vector<CouplerInfo> couplers;
   std::vector<EnclosureInfo> enclosures;
 };
 }

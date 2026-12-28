@@ -37,6 +37,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   POEditorDocument *_document;
   NSMutableArray<POEditorSwitch *> *_switches;
   NSMutableArray<POEditorSwitch *> *_stops;
+  NSMutableArray<POEditorSwitch *> *_couplers;
   NSMutableArray<POEditorSlider *> *_sliders;
   NSTimer *_timer;
   NSOpenPanel *_panel;
@@ -58,7 +59,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill];NSRectFill(dirty); }
 - (instancetype)initWithUnit:(AudioUnit)unit {
   if(!(self=[super initWithFrame:NSMakeRect(0,0,760,600)]))return nil;
-  _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_sliders=[NSMutableArray array];
+  _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_couplers=[NSMutableArray array];_sliders=[NSMutableArray array];
   _title=label(@"Petit Orgue",NSMakeRect(20,16,720,30),22);_title.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];[self addSubview:_title];
   NSTextField *subtitle=label(@"Load an organ, then play from your MIDI track.",NSMakeRect(20,51,720,20));subtitle.textColor=NSColor.secondaryLabelColor;[self addSubview:subtitle];
   _path=[[NSTextField alloc] initWithFrame:NSMakeRect(20,82,430,26)];_path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";_path.autoresizingMask=NSViewWidthSizable;[self addSubview:_path];
@@ -114,6 +115,11 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   api::BoundControlEvent e{sender.session,sender.generation,0,api::stopControl,UInt32(sender.tag),UInt32(sender.state==NSControlStateValueOn)};
   [self submit:e];
 }
+- (void)couplerChanged:(POEditorSwitch *)sender {
+  api::BoundControlEvent event{sender.session,sender.generation,0,api::couplerControl,
+    UInt32(sender.tag),UInt32(sender.state==NSControlStateValueOn)};
+  [self submit:event];
+}
 - (void)expressionChanged:(POEditorSlider *)sender {
   api::BoundControlEvent e{sender.session,sender.generation,0,api::expressionControl,UInt32(sender.tag),UInt32(sender.integerValue)};
   [self submit:e];
@@ -124,10 +130,36 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   [self refresh];
 }
 - (void)rebuild:(NSDictionary *)metadata {
-  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_stops removeAllObjects];[_sliders removeAllObjects];
+  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_stops removeAllObjects];[_couplers removeAllObjects];[_sliders removeAllObjects];
   const uint64_t session=std::strtoull([metadata[@"ControlSession"] UTF8String],nullptr,10),generation=std::strtoull([metadata[@"ConfiguredGeneration"] UTF8String],nullptr,10);
   CGFloat y=14,width=_scroll.contentSize.width-28;
   for(NSDictionary *m in metadata[@"Manuals"]){NSString *text=[NSString stringWithFormat:@"%@ · MIDI %@–%ld",m[@"Name"],m[@"FirstMIDINote"],[m[@"FirstMIDINote"] integerValue]+[m[@"KeyCount"] integerValue]-1];[_document addSubview:label(text,NSMakeRect(14,y,width,22))];y+=26;}
+  for(NSDictionary *manual in metadata[@"Manuals"]){
+    NSArray *couplers=[metadata[@"Couplers"] filteredArrayUsingPredicate:
+      [NSPredicate predicateWithBlock:^BOOL(NSDictionary *coupler,NSDictionary *bindings){
+        return [coupler[@"Manual"] isEqual:manual[@"Index"]];
+      }]];
+    if(!couplers.count)continue;
+    y+=10;
+    [_document addSubview:label([NSString stringWithFormat:@"%@ · Couplers",manual[@"Name"]],NSMakeRect(14,y,width,24),15)];
+    y+=30;
+    for(NSDictionary *coupler in couplers){
+      POEditorSwitch *button=[[POEditorSwitch alloc] initWithFrame:NSMakeRect(14,y,width,26)];
+      [button setButtonType:NSButtonTypeSwitch];
+      button.title=coupler[@"Name"];
+      button.tag=[coupler[@"Index"] integerValue];
+      button.session=session;
+      button.generation=generation;
+      button.target=self;
+      button.action=@selector(couplerChanged:);
+      button.autoresizingMask=NSViewWidthSizable;
+      button.identifier=[NSString stringWithFormat:@"coupler-%ld",button.tag];
+      if([coupler[@"ReadOnly"] boolValue])button.toolTip=@"Derived from other controls";
+      [_document addSubview:button];
+      [_couplers addObject:button];
+      y+=30;
+    }
+  }
   for(NSDictionary *manual in metadata[@"Manuals"]){
     NSArray *stops=[metadata[@"Stops"] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *stop,NSDictionary *bindings){return [stop[@"Manual"] isEqual:manual[@"Index"]];}]];
     if(!stops.count)continue;
@@ -176,6 +208,12 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
   NSArray *switchValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Switches"] : nil;
   NSArray *expressionValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Expression"] : nil;
+  NSArray *couplerValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Couplers"] : nil;
+  for(POEditorSwitch *button in _couplers){
+    NSUInteger index=NSUInteger(button.tag);
+    button.enabled=ready && index<couplerValues.count && ![m[@"Couplers"][index][@"ReadOnly"] boolValue];
+    if(index<couplerValues.count)button.state=[couplerValues[index] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+  }
   NSArray *stopValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Stops"] : nil;
   for(POEditorSwitch *b in _stops){NSUInteger n=NSUInteger(b.tag);b.enabled=ready && ![m[@"Stops"][n][@"ReadOnly"] boolValue];if(n<stopValues.count)b.state=[stopValues[n] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;}
   NSArray *descriptors=m[@"Switches"];

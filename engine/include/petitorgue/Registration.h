@@ -3,9 +3,10 @@
 #include <cstdint>
 #include <vector>
 namespace petitorgue {
-// ODF switch order, engine enclosure order, then flattened manual/stop order.
+// ODF switch order, engine enclosure order, then flattened stop and coupler order by manual.
 struct Registration {
-  std::vector<std::uint8_t> switches,expression,stops;
+  std::vector<std::uint8_t> switches,expression,stops,couplers;
+  bool hasCouplers=false; // Legacy presets use the organ defaults.
   bool hasStops=false; // False only for legacy presets without stop state.
   bool operator==(const Registration &) const = default;
 };

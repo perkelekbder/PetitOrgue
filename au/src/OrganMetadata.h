@@ -23,7 +23,7 @@ template<class List,class Convert> void list(CFMutableDictionaryRef d,CFStringRe
 // strings so every UInt64 value survives XML/binary/JavaScript round trips.
 inline CFDictionaryRef encode(const std::string &path,bool prepared,const std::optional<InstrumentInfo> &info,
                               std::uint64_t configured,std::uint64_t installed,std::uint64_t session) {
-  auto root=dictionary();state::number(root.get(),CFSTR("Version"),3);
+  auto root=dictionary();state::number(root.get(),CFSTR("Version"),4);
   text(root.get(),CFSTR("ControlSession"),std::to_string(session));
   text(root.get(),CFSTR("OrganPath"),path);boolean(root.get(),CFSTR("Prepared"),prepared);boolean(root.get(),CFSTR("Loaded"),bool(info));
   text(root.get(),CFSTR("ConfiguredGeneration"),std::to_string(configured));text(root.get(),CFSTR("InstalledGeneration"),std::to_string(installed));
@@ -39,6 +39,13 @@ inline CFDictionaryRef encode(const std::string &path,bool prepared,const std::o
   list(root.get(),CFSTR("Stops"),i.stops,[](auto d,const StopInfo &s){
     state::number(d,CFSTR("Index"),s.index);state::number(d,CFSTR("Manual"),s.manual);state::number(d,CFSTR("Number"),s.number);
     text(d,CFSTR("Name"),s.name);boolean(d,CFSTR("ReadOnly"),s.readOnly);
+  });
+  list(root.get(),CFSTR("Couplers"),i.couplers,[](auto d,const CouplerInfo &c){
+    state::number(d,CFSTR("Index"),c.index);
+    state::number(d,CFSTR("Manual"),c.manual);
+    state::number(d,CFSTR("Number"),c.number);
+    text(d,CFSTR("Name"),c.name);
+    boolean(d,CFSTR("ReadOnly"),c.readOnly);
   });
   list(root.get(),CFSTR("Enclosures"),i.enclosures,[](auto d,const EnclosureInfo &e){
     state::number(d,CFSTR("Index"),e.index);text(d,CFSTR("Name"),e.name);boolean(d,CFSTR("Internal"),e.internal);

@@ -10,7 +10,7 @@ struct InstrumentHost::Slot {
   HostRenderer renderer;
   std::uint64_t generation=0;
   Registration scratch;
-  std::unique_ptr<std::atomic<std::uint8_t>[]> switches,expression,stops;
+  std::unique_ptr<std::atomic<std::uint8_t>[]> switches,expression,stops,couplers;
   std::atomic<std::uint64_t> sequence{0};
   std::atomic<bool> faulted{false};
   std::uint64_t revision=0;
@@ -19,17 +19,19 @@ struct InstrumentHost::Slot {
     if(!renderer.loaded())return;
     scratch=renderer.registration();
     switches=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.switches.size());
+    couplers=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.couplers.size());
     stops=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.stops.size());
     expression=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.expression.size());
     publishRegistration();
   }
   void publishRegistration() noexcept {
     const auto current=renderer.registrationRevision();if(current==revision)return;
-    if(!renderer.readRegistration(scratch.switches,scratch.expression,scratch.stops)){faulted.store(true);return;}
+    if(!renderer.readRegistration(scratch.switches,scratch.expression,scratch.stops,scratch.couplers)){faulted.store(true);return;}
     // All snapshot atomics are sequentially consistent: a reader accepting
     // equal even sequence values cannot mix fields from different writes.
     sequence.fetch_add(1);
     for(unsigned n=0;n<scratch.switches.size();++n)switches[n].store(scratch.switches[n]);
+    for(unsigned n=0;n<scratch.couplers.size();++n)couplers[n].store(scratch.couplers[n]);
     for(unsigned n=0;n<scratch.stops.size();++n)stops[n].store(scratch.stops[n]);
     for(unsigned n=0;n<scratch.expression.size();++n)expression[n].store(scratch.expression[n]);
     sequence.fetch_add(1);revision=current;
@@ -130,11 +132,13 @@ HostStatus InstrumentHost::registrationSnapshot(std::uint64_t expected,Registrat
   if(!slot || (expected && slot->generation!=expected))return HostStatus::StaleGeneration;
   if(slot->faulted.load())return HostStatus::Faulted;
   RegistrationSnapshot next;next.generation=slot->generation;next.loaded=slot->renderer.loaded();
+  next.values.hasCouplers=true;next.values.couplers.resize(slot->scratch.couplers.size());
   next.values.hasStops=true;next.values.stops.resize(slot->scratch.stops.size());
   next.values.switches.resize(slot->scratch.switches.size());next.values.expression.resize(slot->scratch.expression.size());
   for(unsigned attempt=0;attempt<64;++attempt) {
     const auto start=slot->sequence.load();if(start&1)continue;
     for(unsigned n=0;n<next.values.switches.size();++n)next.values.switches[n]=slot->switches[n].load();
+    for(unsigned n=0;n<next.values.couplers.size();++n)next.values.couplers[n]=slot->couplers[n].load();
     for(unsigned n=0;n<next.values.stops.size();++n)next.values.stops[n]=slot->stops[n].load();
     for(unsigned n=0;n<next.values.expression.size();++n)next.values.expression[n]=slot->expression[n].load();
     if(start==slot->sequence.load()){result=std::move(next);return HostStatus::Ok;}

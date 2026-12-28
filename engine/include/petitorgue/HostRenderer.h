@@ -6,13 +6,13 @@
 #include <span>
 
 namespace petitorgue {
-enum class HostEventType { Note, Switch, Expression, AllNotesOff, Midi, Stop };
+enum class HostEventType { Note, Switch, Expression, AllNotesOff, Midi, Stop, Coupler };
 enum class EventTiming { BlockQuantized, SampleAccurate };
 struct HostEvent {
   unsigned frameOffset = 0; // In this host call: [0, frames), sorted ascending.
   HostEventType type = HostEventType::Note;
   // Note: manual/key/velocity; Switch: ODF number/0 or 1/0;
-  // Expression: enclosure/value/0; Midi: status/data1/data2; Stop: flat index/boolean/0.
+  // Expression: enclosure/value/0; Midi: status/data1/data2; Stop/Coupler: flat index/boolean/0.
   unsigned index = 0, value = 0, velocity = 0;
   // Zero follows the current instrument. Nonzero targets an InstrumentHost
   // publication; stale events are ignored before model-specific validation.
@@ -60,7 +60,7 @@ public:
   Registration registration() const; // Serialized caller; allocates.
   InstrumentInfo instrumentInfo() const; // Prepared/control lane; allocates.
   void restoreRegistration(const Registration &); // Prepared/off-audio use.
-  bool readRegistration(std::span<std::uint8_t>,std::span<std::uint8_t>,std::span<std::uint8_t> stops={}) const noexcept;
+  bool readRegistration(std::span<std::uint8_t>,std::span<std::uint8_t>,std::span<std::uint8_t> stops={},std::span<std::uint8_t> couplers={}) const noexcept;
   std::uint64_t registrationRevision() const noexcept;
   // Serialized audio-lane operation. Discards queued events/output, restarts
   // local frame position at zero (Q fresh buffered frames only in quantized mode). Faulted

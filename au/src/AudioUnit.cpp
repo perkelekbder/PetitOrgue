@@ -439,15 +439,21 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     if(id==api::boundControlEvent) {
       if(!live)return kAudioUnitErr_Uninitialized;
       api::BoundControlEvent e;std::memcpy(&e,data,sizeof(e));
-      if(!e.session || !e.generation || e.kind>api::stopControl || e.offset>=u.maxFrames)return kAudioUnitErr_InvalidPropertyValue;
+      if(!e.session || !e.generation || e.kind>api::couplerControl || e.offset>=u.maxFrames)return kAudioUnitErr_InvalidPropertyValue;
       if(e.session!=u.controlSession || e.generation!=u.configuredGeneration || !u.metadata ||
          e.generation!=u.host->installedGeneration())return kAudioUnitErr_CannotDoInCurrentContext;
+      HostEventType type=HostEventType::Expression;
       if(e.kind==api::switchControl) {
+        type=HostEventType::Switch;
         if(!e.index || e.index>u.metadata->switches.size() || e.value>1 || u.metadata->switches[e.index-1].readOnly)return kAudioUnitErr_InvalidPropertyValue;
       } else if(e.kind==api::stopControl) {
+        type=HostEventType::Stop;
         if(e.index>=u.metadata->stops.size() || e.value>1 || u.metadata->stops[e.index].readOnly)return kAudioUnitErr_InvalidPropertyValue;
+      } else if(e.kind==api::couplerControl) {
+        type=HostEventType::Coupler;
+        if(e.index>=u.metadata->couplers.size() || e.value>1 || u.metadata->couplers[e.index].readOnly)return kAudioUnitErr_InvalidPropertyValue;
       } else if(e.index>=u.metadata->enclosures.size() || e.value>127)return kAudioUnitErr_InvalidPropertyValue;
-      return u.enqueue({e.offset,e.kind==api::switchControl ? HostEventType::Switch : (e.kind==api::stopControl ? HostEventType::Stop : HostEventType::Expression),e.index,e.value,0,e.generation});
+      return u.enqueue({e.offset,type,e.index,e.value,0,e.generation});
     }
     if(id==kAudioUnitProperty_ClassInfo || id==kAudioUnitProperty_ClassInfoFromDocument) {
       CFDictionaryRef value;std::memcpy(&value,data,sizeof(value));api::state::Configuration next;

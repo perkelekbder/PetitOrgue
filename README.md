@@ -16,11 +16,11 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 
 - Native AUv2 stereo instrument for Apple Silicon Macs
 - GrandOrgue-based sample playback inside Logic Pro
-- Native editor with an organ file picker, stops grouped by manual, switch controls, and expression sliders
+- Native editor with an organ file picker, stops and couplers grouped by manual, switch controls, and expression sliders
 - Background organ loading with progress and cancellation
 - Keep playing the current organ while a replacement prepares
-- Save and recall the organ path, MIDI routing, stops, switches, and expression with the host project
-- Let Logic detect unsaved changes after editing a stop, switch, or expression control
+- Save and recall the organ path, MIDI routing, stops, couplers, switches, and expression with the host project
+- Let Logic detect unsaved changes after editing a stop, coupler, switch, or expression control
 - Sample-accurate MIDI event timing and zero declared plug-in latency
 - A 256-voice engine configuration and stereo output
 - Host offline-render mode reporting, independent of saved organ state
@@ -28,7 +28,7 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 - Tested Logic playback, project recall, and offline/realtime bouncing with the bundled demo organ
 - Passed Apple's strict Audio Unit validation in both in-process and out-of-process modes for the recorded development build
 
-This is a development build. The current interface exposes stops, switches and expression controls; it does not reproduce GrandOrgue's graphical organ console. Stops controlled by other organ controls are shown read-only. Standard Audio Unit parameter automation and direct coupler controls are not implemented.
+This is a development build. The current interface exposes stops, couplers, switches and expression controls; it does not reproduce GrandOrgue's graphical organ console. Derived stops and couplers are shown read-only. Standard Audio Unit parameter automation is not implemented.
 
 ## Connect Logic
 
@@ -70,17 +70,17 @@ A failed background load now shows the engine’s error description alongside th
 
 `Operation not permitted` means macOS denied the host access to the selected location. Entering a path does not grant file access. If a sample set in Downloads remains inaccessible, copy it with its sample folders into a location Logic can already read, then select the `.organ` file there. A Documents-folder copy of Friesach was used to investigate this case. Sample folders are not copied into Logic projects automatically.
 
-## Stops, switches and expression
+## Stops, couplers, switches and expression
 
-The editor lists stops grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
+The editor lists stops and couplers grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
 
 If a replacement organ fails to load or you cancel before it is published, the current organ stays available. Click **Unload** to release the selected organ.
 
 ## Save and recall
 
-Save your Logic project to retain the organ path, routing, stop and switch states, and expression values. Changes to stops, switches and expression notify Logic that the project needs saving.
+Save your Logic project to retain the organ path, routing, stop, coupler and switch states, and expression values. Changes to stops, couplers, switches and expression notify Logic that the project needs saving.
 
-Existing version-one and version-two project states remain readable. Version-three state includes stop values; older plug-in builds cannot read this new state format.
+Existing project states from versions one through three remain readable. Version-four state adds coupler values and requires the updated plug-in.
 
 Organ paths are currently absolute. If you move a project to another Mac or relocate a sample set, copy the organ and all its samples separately, then select its new `.organ` location and save the project again.
 

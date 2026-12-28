@@ -26,6 +26,8 @@ struct HostRenderer::State {
         && e.value<128 && e.velocity<128;
     case HostEventType::Switch:
       return e.index && e.index<=engine.switchCount() && e.value<=1 && !e.velocity;
+    case HostEventType::Coupler:
+      return engine.writableCoupler(e.index) && e.value<=1 && !e.velocity;
     case HostEventType::Stop:
       return e.index<engine.stopCount() && e.value<=1 && !e.velocity;
     case HostEventType::Expression:
@@ -42,6 +44,7 @@ struct HostRenderer::State {
     switch (e.type) {
     case HostEventType::Note: engine.note(e.index,e.value,e.velocity); break;
     case HostEventType::Switch: engine.setSwitch(e.index,e.value); ++registrationRevision;break;
+    case HostEventType::Coupler: engine.setCoupler(e.index,e.value); ++registrationRevision;break;
     case HostEventType::Stop: engine.setStop(e.index,e.value); ++registrationRevision;break;
     case HostEventType::Expression: engine.setExpression(e.index,e.value); ++registrationRevision;break;
     case HostEventType::AllNotesOff: engine.allNotesOff(); break;
@@ -95,8 +98,8 @@ std::uint64_t HostRenderer::processedFrames() const noexcept { return state_ ? s
 unsigned HostRenderer::activeSamplers() const noexcept { return state_ ? state_->engine.activeSamplers() : 0; }
 Registration HostRenderer::registration() const {if(!state_)throw std::logic_error("No instrument");return state_->engine.registration();}
 InstrumentInfo HostRenderer::instrumentInfo() const {if(!state_)throw std::logic_error("No instrument");return state_->engine.instrumentInfo();}
-bool HostRenderer::readRegistration(std::span<std::uint8_t> switches,std::span<std::uint8_t> expression,std::span<std::uint8_t> stops) const noexcept {
-  return state_ && state_->engine.readRegistration(switches,expression,stops);
+bool HostRenderer::readRegistration(std::span<std::uint8_t> switches,std::span<std::uint8_t> expression,std::span<std::uint8_t> stops,std::span<std::uint8_t> couplers) const noexcept {
+  return state_ && state_->engine.readRegistration(switches,expression,stops,couplers);
 }
 std::uint64_t HostRenderer::registrationRevision() const noexcept {return state_ ? state_->registrationRevision : 0;}
 void HostRenderer::restoreRegistration(const Registration &r) {

@@ -75,8 +75,9 @@ inline bool decode(CFTypeRef object,Configuration &result) {
   Configuration next;
   if(CFDictionaryContainsKey(root,CFSTR(kAUPresetNameKey)) && !readText(CFDictionaryGetValue(root,CFSTR(kAUPresetNameKey)),next.name))return false;
   const bool legacy=equals(data,CFSTR("PetitOrgueStateVersion"),1);
+  const bool hasCouplers=equals(data,CFSTR("PetitOrgueStateVersion"),4);
   if(legacy && CFDictionaryContainsKey(data,CFSTR("Registration")))return false;
-  if((!legacy && !equals(data,CFSTR("PetitOrgueStateVersion"),2) && !equals(data,CFSTR("PetitOrgueStateVersion"),3)) || !readPath(CFDictionaryGetValue(data,CFSTR("OrganPath")),next.path) ||
+  if((!legacy && !hasCouplers && !equals(data,CFSTR("PetitOrgueStateVersion"),2) && !equals(data,CFSTR("PetitOrgueStateVersion"),3)) || !readPath(CFDictionaryGetValue(data,CFSTR("OrganPath")),next.path) ||
      !readChannels(CFDictionaryGetValue(data,CFSTR("ManualForChannel")),next.routing.manual,127) ||
      !readChannels(CFDictionaryGetValue(data,CFSTR("EnclosureForChannel")),next.routing.enclosure,65535))return false;
   if(!legacy) {
@@ -87,9 +88,13 @@ inline bool decode(CFTypeRef object,Configuration &result) {
       auto dict=static_cast<CFDictionaryRef>(value);Registration r;
       if(!readValues(CFDictionaryGetValue(dict,CFSTR("Switches")),r.switches,1) ||
          !readValues(CFDictionaryGetValue(dict,CFSTR("Expression")),r.expression,127))return false;
-      if(equals(data,CFSTR("PetitOrgueStateVersion"),3)) {
+      if(hasCouplers || equals(data,CFSTR("PetitOrgueStateVersion"),3)) {
         if(!readValues(CFDictionaryGetValue(dict,CFSTR("Stops")),r.stops,1))return false;
         r.hasStops=true;
+      }
+      if(hasCouplers) {
+        if(!readValues(CFDictionaryGetValue(dict,CFSTR("Couplers")),r.couplers,1))return false;
+        r.hasCouplers=true;
       }
       next.registration=std::move(r);
     }
@@ -121,7 +126,9 @@ inline CFDictionaryRef encode(const std::string &path,const Routing &routing,con
   number(root.get(),CFSTR(kAUPresetSubtypeKey),description.componentSubType);number(root.get(),CFSTR(kAUPresetManufacturerKey),description.componentManufacturer);
   Owned<CFStringRef> preset(CFStringCreateWithCString(nullptr,presetName.c_str(),kCFStringEncodingUTF8));if(!preset)throw std::bad_alloc();
   CFDictionarySetValue(root.get(),CFSTR(kAUPresetNameKey),preset.get());
-  number(data.get(),CFSTR("PetitOrgueStateVersion"),registration && !registration->hasStops ? 2 : 3);
+  int stateVersion=4;
+  if(registration && !registration->hasCouplers)stateVersion=registration->hasStops ? 3 : 2;
+  number(data.get(),CFSTR("PetitOrgueStateVersion"),stateVersion);
   Owned<CFStringRef> name(CFStringCreateWithCString(kCFAllocatorDefault,path.c_str(),kCFStringEncodingUTF8));
   Owned<CFArrayRef> manual(channels(routing.manual)),enclosure(channels(routing.enclosure));if(!name)throw std::bad_alloc();
   CFDictionarySetValue(data.get(),CFSTR("OrganPath"),name.get());CFDictionarySetValue(data.get(),CFSTR("ManualForChannel"),manual.get());
@@ -129,6 +136,10 @@ inline CFDictionaryRef encode(const std::string &path,const Routing &routing,con
   if(registration) {
     Owned<CFMutableDictionaryRef> r(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));if(!r)throw std::bad_alloc();
     Owned<CFArrayRef> switches(values(registration->switches)),expression(values(registration->expression));
+    if(registration->hasCouplers) {
+      Owned<CFArrayRef> couplers(values(registration->couplers));
+      CFDictionarySetValue(r.get(),CFSTR("Couplers"),couplers.get());
+    }
     if(registration->hasStops){Owned<CFArrayRef> stops(values(registration->stops));CFDictionarySetValue(r.get(),CFSTR("Stops"),stops.get());}
     CFDictionarySetValue(r.get(),CFSTR("Switches"),switches.get());CFDictionarySetValue(r.get(),CFSTR("Expression"),expression.get());
     Owned<CFDictionaryRef> copy(CFDictionaryCreateCopy(kCFAllocatorDefault,r.get()));if(!copy)throw std::bad_alloc();
