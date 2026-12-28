@@ -66,6 +66,8 @@ struct Unit {
   UInt32 maxFrames=4096;
   // Host execution context, deliberately excluded from the organ preset.
   std::atomic<UInt32> offlineRender{0};
+  std::atomic<Float64> latencySeconds{Float64(api::engineBlockFrames)/48000.0};
+  static_assert(std::atomic<Float64>::is_always_lock_free);
   static_assert(std::atomic<UInt32>::is_always_lock_free);
   Float64 tailEstimate=0; // Maximum prepared estimate until uninitialization.
   void retainTailEstimate() noexcept {if(metadata)tailEstimate=std::max(tailEstimate,metadata->tailSeconds);}
@@ -93,11 +95,11 @@ struct Unit {
   bool cached=false,silent=true;
   Float64 lastTime=0;UInt32 lastFrames=0;
   HostSettings settings(const api::Routing &r) const {
-    HostSettings s;s.engine.sampleRate=unsigned(format.mSampleRate);s.engine.blockFrames=64;
+    HostSettings s;s.engine.sampleRate=unsigned(format.mSampleRate);s.engine.blockFrames=api::engineBlockFrames;
     // Fixed unity gain overrides GrandOrgue's constructor default (-15 dB).
     // Host track gain handles output level; presets cannot change this stage.
     s.engine.voiceLimit=api::voiceLimit;s.engine.gainDb=0;
-    s.maxHostFrames=maxFrames;s.eventCapacity=api::eventCapacity;s.timing=EventTiming::SampleAccurate;
+    s.maxHostFrames=maxFrames;s.eventCapacity=api::eventCapacity;s.timing=EventTiming::BlockQuantized;
     std::copy_n(r.manual,16,s.manualForChannel.begin());
     std::copy_n(r.enclosure,16,s.enclosureForChannel.begin());return s;
   }
@@ -128,7 +130,7 @@ struct Unit {
     if(pathChanged || first || next.configured!=observed.configured || next.installed!=observed.installed || next.session!=observed.session)result|=L::bit(api::organMetadata);
     if(first || next.offline!=observed.offline)result|=L::bit(kAudioUnitProperty_OfflineRender);
     if(first || next.tail!=observed.tail)result|=L::bit(kAudioUnitProperty_TailTime);
-    if(first || next.rate!=observed.rate)result|=L::bit(kAudioUnitProperty_SampleRate)|L::bit(kAudioUnitProperty_StreamFormat);
+    if(first || next.rate!=observed.rate)result|=L::bit(kAudioUnitProperty_SampleRate)|L::bit(kAudioUnitProperty_StreamFormat)|L::bit(kAudioUnitProperty_Latency);
     if(first || next.maximum!=observed.maximum)result|=L::bit(kAudioUnitProperty_MaximumFramesPerSlice);
     if(first || next.error!=observed.error)result|=L::bit(kAudioUnitProperty_LastRenderError);
     if(first || next.hasJob!=observed.hasJob || next.token!=observed.token || next.phase!=observed.phase || next.loadError!=observed.loadError || next.completed!=observed.completed || next.total!=observed.total)
@@ -372,7 +374,7 @@ OSStatus getProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     case kAudioUnitProperty_MaximumFramesPerSlice:return put(data,size,u.maxFrames);
     case kAudioUnitProperty_SupportedNumChannels:return put(data,size,AUChannelInfo{0,2});
     case kAudioUnitProperty_TailTime:return put(data,size,u.tailEstimate);
-    case kAudioUnitProperty_Latency:return put(data,size,Float64(0));
+    case kAudioUnitProperty_Latency:return put(data,size,u.latencySeconds.load(std::memory_order_relaxed));
     case kAudioUnitProperty_LastRenderError:return put(data,size,u.lastError.exchange(noErr));
     case kAudioUnitProperty_ParameterList:*size=0;return noErr;
     case kMusicDeviceProperty_InstrumentCount:return put(data,size,UInt32(1));
@@ -492,11 +494,11 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     if(live)return kAudioUnitErr_Initialized;
     if(id==kAudioUnitProperty_StreamFormat) {
       AudioStreamBasicDescription f;std::memcpy(&f,data,sizeof(f));if(!supported(f))return kAudioUnitErr_FormatNotSupported;
-      u.invalidateLoad();u.format=f;return noErr;
+      u.invalidateLoad();u.format=f;u.latencySeconds.store(Float64(api::engineBlockFrames)/f.mSampleRate,std::memory_order_relaxed);return noErr;
     }
     if(id==kAudioUnitProperty_SampleRate) {
       Float64 rate;std::memcpy(&rate,data,sizeof(rate));auto f=u.format;f.mSampleRate=rate;
-      if(!supported(f))return kAudioUnitErr_FormatNotSupported;u.invalidateLoad();u.format=f;return noErr;
+      if(!supported(f))return kAudioUnitErr_FormatNotSupported;u.invalidateLoad();u.format=f;u.latencySeconds.store(Float64(api::engineBlockFrames)/f.mSampleRate,std::memory_order_relaxed);return noErr;
     }
     if(id==kAudioUnitProperty_MaximumFramesPerSlice) {
       UInt32 frames;std::memcpy(&frames,data,sizeof(frames));

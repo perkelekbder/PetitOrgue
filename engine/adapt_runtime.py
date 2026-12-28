@@ -69,6 +69,12 @@ branch('sound/tasks/GOSoundTouchTask.cpp', 'void GOSoundTouchTask::CompleteRound
     m_IsToComplete.store(true);
     return; // No page-touch worker exists; do not touch/sample memory here.
   }''')
+# The desktop output targets a bounded hardware device. The AU owns a floating-
+# point mix bus: preserve headroom so Logic can attenuate loud registrations
+# after the instrument, without irreversible clipping inside the engine.
+edit('sound/tasks/GOSoundOutputTask.cpp',
+     'float f = std::clamp(*pData, CLAMP_MIN, CLAMP_MAX);',
+     'float f = petitorgue::runtime::singleOwner() ? *pData : std::clamp(*pData, CLAMP_MIN, CLAMP_MAX);')
 branch('sound/tasks/GOSoundOutputTask.cpp', 'void GOSoundOutputTask::ResetMeterInfo()', '''  if (petitorgue::runtime::singleOwner()) {
     for (auto &value : m_MeterInfo) value = 0;
     return;

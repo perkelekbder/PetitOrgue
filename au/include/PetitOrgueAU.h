@@ -50,5 +50,9 @@ inline Routing defaultRouting() {
   Routing r;for(unsigned c=0;c<16;++c)r.manual[c]=r.enclosure[c]=-1;
   r.manual[0]=1;r.enclosure[0]=0;return r;
 }
-inline constexpr unsigned voiceLimit=256,eventCapacity=1024,maximumFrames=8192;
+// A voice is one sounding sample, including each enabled rank and release tail.
+// Reserve the pool during loading, rather than dropping ordinary organ chords.
+// Fixed engine buffering; MIDI changes round up to this frame grid.
+inline constexpr unsigned engineBlockFrames=64;
+inline constexpr unsigned voiceLimit=4096,eventCapacity=1024,maximumFrames=8192;
 }

@@ -22,8 +22,8 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 - Keep playing the current organ while a replacement prepares
 - Save and recall the organ path, MIDI routing, stops, couplers, switches, and expression with the host project
 - Let Logic detect unsaved changes after editing a stop, coupler, switch, or expression control
-- Sample-accurate MIDI event timing and zero declared plug-in latency
-- A 256-voice engine configuration and stereo output
+- Efficient 64-sample engine processing with correctly reported host latency
+- A 4,096-voice sample pool and stereo floating-point output
 - Host offline-render mode reporting, independent of saved organ state
 - Organ-dependent audio-tail reporting
 - Tested Logic playback, project recall, and offline/realtime bouncing with the bundled demo organ
@@ -94,6 +94,18 @@ Save your Logic project to retain the organ path, routing, stop, coupler and swi
 Existing project states from versions one through three remain readable. Version-four state adds coupler values and requires the updated plug-in.
 
 Organ paths are currently absolute. If you move a project to another Mac or relocate a sample set, copy the organ and all its samples separately, then select its new `.organ` location and save the project again.
+
+## Polyphony and output level
+
+The plug-in reserves 4,096 sample voices when loading an organ. Each sounding rank, release tail and organ noise consumes a voice; a chord across many stops needs far more voices than its number of keys. The earlier 256-voice prototype limit could drop parts of registrations as release tails overlapped.
+
+Engine gain stays at unity (0 dB). The plug-in preserves floating-point headroom instead of hard-clipping the mixed organ to ±1 internally. Loud registrations can exceed 0 dBFS: lower the Logic channel level or use a gain plug-in immediately after Petit Orgue to keep the final output within range. A larger host buffer helps processing deadlines but cannot fix voice exhaustion or clipped audio. CPU capacity still depends on the sample set, registration, release overlap and sample rate.
+
+## Processing timing
+
+The current build uses the faster 64-sample engine mode. It reports 64 samples of latency to the host (about 1.45 ms at 44.1 kHz), and rounds MIDI and control changes up to the next 64-sample boundary. Rounding can add up to 63 samples beyond that fixed latency. Logic can compensate for the reported latency during playback and bouncing; the MIDI rounding remains.
+
+This replaces the prototype's expensive one-sample renderer to improve playback with larger registrations and overlapping release tails. Organ paths and registrations saved by earlier builds remain readable, but their rendered timing and the engine's block-based fades/modulation can differ from the previous sample-exact mode. Offline and realtime rendering use the same processing mode.
 
 ## Bounce audio
 
