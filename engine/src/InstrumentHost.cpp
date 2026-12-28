@@ -10,13 +10,22 @@ struct InstrumentHost::Slot {
   HostRenderer renderer;
   std::uint64_t generation=0;
   Registration scratch;
+  std::array<bool,128> validManuals{};
+  unsigned enclosureCount=0;
+  std::array<std::atomic<std::uint64_t>,16> midiRouting;
   std::unique_ptr<std::atomic<std::uint8_t>[]> switches,expression,stops,couplers;
   std::atomic<std::uint64_t> sequence{0};
   std::atomic<bool> faulted{false};
   std::uint64_t revision=0;
-  explicit Slot(const HostSettings &s) : settings(s) {}
+  explicit Slot(const HostSettings &s) : settings(s) {
+    for(unsigned c=0;c<16;++c)
+      midiRouting[c].store((std::uint64_t(s.manualForChannel[c]+1)<<32)|std::uint32_t(s.enclosureForChannel[c]+1));
+  }
   void initializeRegistration() {
     if(!renderer.loaded())return;
+    const auto info=renderer.instrumentInfo();
+    for(const auto &manual:info.manuals)if(manual.index<validManuals.size())validManuals[manual.index]=true;
+    enclosureCount=info.enclosures.size();
     scratch=renderer.registration();
     switches=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.switches.size());
     couplers=std::make_unique<std::atomic<std::uint8_t>[]>(scratch.couplers.size());
@@ -124,6 +133,15 @@ InstrumentHost::Retired InstrumentHost::takeRetired() noexcept {
 std::uint64_t InstrumentHost::installedGeneration() const noexcept { return installed_.load(std::memory_order_acquire); }
 bool InstrumentHost::hasPending() const noexcept { return phase_.load(std::memory_order_acquire)!=Phase::Empty; }
 unsigned InstrumentHost::latencyFrames() const noexcept { return format_.timing==EventTiming::SampleAccurate ? 0 : format_.engine.blockFrames; }
+HostStatus InstrumentHost::updateMidiRouting(std::uint64_t generation,unsigned channel,int manual,int enclosure) noexcept {
+  auto *slot=registrationView_.load(std::memory_order_acquire);
+  if(!slot || !generation || slot->generation!=generation)return HostStatus::StaleGeneration;
+  if(channel>=16 || manual<-1 || manual>127 || enclosure<-1 || enclosure>65535)return HostStatus::InvalidEvents;
+  if((manual>=0 && !slot->validManuals[unsigned(manual)]) ||
+     (enclosure>=0 && unsigned(enclosure)>=slot->enclosureCount))return HostStatus::InvalidEvents;
+  slot->midiRouting[channel].store((std::uint64_t(manual+1)<<32)|std::uint32_t(enclosure+1),std::memory_order_release);
+  return HostStatus::Ok;
+}
 HostStatus InstrumentHost::registrationSnapshot(std::uint64_t expected,RegistrationSnapshot &result) const {
   // Only the control lane deletes retirees. A loaded pointer remains alive
   // throughout this call. Publication precedes retirement; collecting an old
@@ -185,6 +203,11 @@ HostStatus InstrumentHost::process(float *left,float *right,unsigned frames,std:
   }
   if (expectedGeneration && (!active_ || expectedGeneration!=active_->generation)) return HostStatus::StaleGeneration;
   if (active_ && active_->renderer.loaded()) {
+    for(unsigned channel=0;channel<16;++channel) {
+      const auto route=active_->midiRouting[channel].load(std::memory_order_acquire);
+      const auto status=active_->renderer.updateMidiRouting(channel,int(route>>32)-1,int(std::uint32_t(route))-1);
+      if(status!=HostStatus::Ok)return status;
+    }
     const auto status=active_->renderer.process(left,right,frames,events);
     if(status==HostStatus::Ok)active_->publishRegistration();
     else if(status==HostStatus::Faulted)active_->faulted.store(true);

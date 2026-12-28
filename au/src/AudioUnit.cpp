@@ -319,6 +319,7 @@ OSStatus propertyInfo(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Aud
     case api::collectRetired:bytes=sizeof(UInt32);write=true;break;
     case api::switchEvent:bytes=sizeof(api::SwitchEvent);write=true;break;
     case api::organMetadata:bytes=sizeof(CFDictionaryRef);break;
+    case api::boundMidiRouting:bytes=sizeof(api::BoundMidiRouting);write=true;break;
     case api::boundControlEvent:bytes=sizeof(api::BoundControlEvent);write=true;break;
     case api::asyncOrganRequest:bytes=sizeof(CFDictionaryRef);write=true;break;
     case api::asyncLoadStatus:bytes=sizeof(CFDictionaryRef);break;
@@ -435,6 +436,24 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
       if(!readLoadToken(value,token))return kAudioUnitErr_InvalidPropertyValue;
       if(!u.loadJob || token!=u.loadJob->token || (u.loadJob->phase!=Unit::LoadPhase::Queued && u.loadJob->phase!=Unit::LoadPhase::Preparing))return kAudioUnitErr_CannotDoInCurrentContext;
       u.invalidateLoad();return noErr;
+    }
+    if(id==api::boundMidiRouting) {
+      api::BoundMidiRouting route;
+      std::memcpy(&route,data,sizeof(route));
+      if(!route.session || !route.generation || route.channel>=16 || route.reserved ||
+         route.manual<-1 || route.enclosure<-1)return kAudioUnitErr_InvalidPropertyValue;
+      if(!live || route.session!=u.controlSession || route.generation!=u.configuredGeneration ||
+         !u.metadata || route.generation!=u.host->installedGeneration())return kAudioUnitErr_CannotDoInCurrentContext;
+      const bool manualExists=route.manual==-1 || std::any_of(u.metadata->manuals.begin(),u.metadata->manuals.end(),
+        [&](const auto &manual){return manual.index==unsigned(route.manual);});
+      if(!manualExists || (route.enclosure>=0 && unsigned(route.enclosure)>=u.metadata->enclosures.size()))
+        return kAudioUnitErr_InvalidPropertyValue;
+      const auto status=u.host->updateMidiRouting(route.generation,route.channel,route.manual,route.enclosure);
+      if(status!=HostStatus::Ok)return kAudioUnitErr_CannotDoInCurrentContext;
+      u.invalidateLoad();
+      u.routing.manual[route.channel]=route.manual;
+      u.routing.enclosure[route.channel]=route.enclosure;
+      return noErr;
     }
     if(id==api::boundControlEvent) {
       if(!live)return kAudioUnitErr_Uninitialized;

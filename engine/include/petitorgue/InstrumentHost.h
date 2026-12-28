@@ -63,6 +63,8 @@ public:
 
   // Safe atomic observations from either lane. An unload has a generation too.
   std::uint64_t installedGeneration() const noexcept;
+  // Control lane, with validated destinations. Applied on the next audio block.
+  HostStatus updateMidiRouting(std::uint64_t generation,unsigned channel,int manual,int enclosure) noexcept;
   bool hasPending() const noexcept;
   unsigned latencyFrames() const noexcept;
   // Control lane only, serialized with collection/destruction. Coherent last

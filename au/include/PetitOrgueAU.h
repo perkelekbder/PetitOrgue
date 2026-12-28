@@ -26,6 +26,15 @@ inline constexpr AudioUnitPropertyID boundControlEvent=64006;
 inline constexpr AudioUnitPropertyID asyncOrganRequest=64007;
 inline constexpr AudioUnitPropertyID asyncLoadStatus=64008; // Retained CFDictionary.
 inline constexpr AudioUnitPropertyID cancelAsyncLoad=64009; // Set CFStringRef Token.
+inline constexpr AudioUnitPropertyID boundMidiRouting=64010;
+// Global control-thread setter, one channel per command, bound to an installed organ.
+struct BoundMidiRouting {
+  std::uint64_t session,generation;
+  UInt32 channel;
+  std::int32_t manual,enclosure;
+  UInt32 reserved=0;
+};
+static_assert(sizeof(BoundMidiRouting)==32);
 inline constexpr UInt32 switchControl=0,expressionControl=1,stopControl=2,couplerControl=3;
 struct BoundControlEvent {
   std::uint64_t session,generation;

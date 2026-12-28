@@ -88,6 +88,20 @@ void HostRenderer::load(const std::filesystem::path &path, const HostSettings &s
   next->pending.resize(s.eventCapacity);
   state_=std::move(next);
 }
+HostStatus HostRenderer::updateMidiRouting(unsigned channel,int manual,int enclosure) noexcept {
+  if(!state_)return HostStatus::NotLoaded;
+  auto &s=*state_;
+  if(channel>=16 || manual<-1 || enclosure<-1 ||
+     (manual>=0 && (unsigned(manual)<s.engine.firstManual() || unsigned(manual)>=s.engine.manualCount())) ||
+     (enclosure>=0 && unsigned(enclosure)>=s.engine.enclosureCount()))return HostStatus::InvalidEvents;
+  try {
+    const int previous=s.settings.manualForChannel[channel];
+    if(previous!=manual && previous>=0)s.engine.allNotesOff(unsigned(previous));
+    s.settings.manualForChannel[channel]=manual;
+    s.settings.enclosureForChannel[channel]=enclosure;
+    return HostStatus::Ok;
+  } catch(...) {s.faulted=true;return HostStatus::Faulted;}
+}
 void HostRenderer::unload() noexcept { state_.reset(); }
 bool HostRenderer::loaded() const noexcept { return bool(state_); }
 void HostRenderer::bindGeneration(std::uint64_t generation) noexcept {if(state_)state_->generation=generation;}

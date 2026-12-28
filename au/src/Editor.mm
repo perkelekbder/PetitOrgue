@@ -21,6 +21,13 @@ namespace api=petitorgue::au;
 @property(nonatomic) uint64_t generation;
 @end
 @implementation POEditorSlider @end
+@interface POEditorRouting : NSPopUpButton
+@property(nonatomic) uint64_t session;
+@property(nonatomic) uint64_t generation;
+@property(nonatomic) unsigned channel;
+@property(nonatomic) BOOL expression;
+@end
+@implementation POEditorRouting @end
 
 static NSDictionary *readDictionary(AudioUnit unit,AudioUnitPropertyID property){
   CFDictionaryRef value=nullptr;UInt32 size=sizeof(value);
@@ -39,6 +46,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSMutableArray<POEditorSwitch *> *_stops;
   NSMutableArray<POEditorSwitch *> *_couplers;
   NSMutableArray<POEditorSlider *> *_sliders;
+  NSMutableArray<POEditorRouting *> *_routing;
   NSTimer *_timer;
   NSOpenPanel *_panel;
   NSString *_identity,*_error;
@@ -59,7 +67,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill];NSRectFill(dirty); }
 - (instancetype)initWithUnit:(AudioUnit)unit {
   if(!(self=[super initWithFrame:NSMakeRect(0,0,760,600)]))return nil;
-  _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_couplers=[NSMutableArray array];_sliders=[NSMutableArray array];
+  _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_couplers=[NSMutableArray array];_sliders=[NSMutableArray array];_routing=[NSMutableArray array];
   _title=label(@"Petit Orgue",NSMakeRect(20,16,720,30),22);_title.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];[self addSubview:_title];
   NSTextField *subtitle=label(@"Load an organ, then play from your MIDI track.",NSMakeRect(20,51,720,20));subtitle.textColor=NSColor.secondaryLabelColor;[self addSubview:subtitle];
   _path=[[NSTextField alloc] initWithFrame:NSMakeRect(20,82,430,26)];_path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";_path.autoresizingMask=NSViewWidthSizable;[self addSubview:_path];
@@ -124,15 +132,60 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   api::BoundControlEvent e{sender.session,sender.generation,0,api::expressionControl,UInt32(sender.tag),UInt32(sender.integerValue)};
   [self submit:e];
 }
+- (void)routingChanged:(POEditorRouting *)sender {
+  api::Routing current;
+  UInt32 size=sizeof(current);
+  OSStatus status=AudioUnitGetProperty(_unit,api::midiRouting,kAudioUnitScope_Global,0,&current,&size);
+  if(!status && size==sizeof(current)){
+    api::BoundMidiRouting route{sender.session,sender.generation,sender.channel,
+      current.manual[sender.channel],current.enclosure[sender.channel],0};
+    if(sender.expression)route.enclosure=std::int32_t(sender.selectedItem.tag);
+    else route.manual=std::int32_t(sender.selectedItem.tag);
+    status=AudioUnitSetProperty(_unit,api::boundMidiRouting,kAudioUnitScope_Global,0,&route,sizeof(route));
+  }
+  _error=status ? @"Could not change MIDI routing. Wait for the organ to be ready and try again." : nil;
+  [self refresh];
+}
 - (void)submit:(api::BoundControlEvent)event {
   const auto status=AudioUnitSetProperty(_unit,api::boundControlEvent,kAudioUnitScope_Global,0,&event,sizeof(event));
   _error=status ? @"The organ changed or is busy. Wait for it to be ready, then try again." : nil;
   [self refresh];
 }
 - (void)rebuild:(NSDictionary *)metadata {
-  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_stops removeAllObjects];[_couplers removeAllObjects];[_sliders removeAllObjects];
+  for(NSView *v in _document.subviews.copy)[v removeFromSuperview];[_switches removeAllObjects];[_stops removeAllObjects];[_couplers removeAllObjects];[_sliders removeAllObjects];[_routing removeAllObjects];
   const uint64_t session=std::strtoull([metadata[@"ControlSession"] UTF8String],nullptr,10),generation=std::strtoull([metadata[@"ConfiguredGeneration"] UTF8String],nullptr,10);
   CGFloat y=14,width=_scroll.contentSize.width-28;
+  [_document addSubview:label(@"MIDI Routing",NSMakeRect(14,y,width,24),15)];
+  y+=30;
+  [_document addSubview:label(@"Channel",NSMakeRect(14,y,70,22))];
+  [_document addSubview:label(@"Manual / pedal",NSMakeRect(90,y,240,22))];
+  [_document addSubview:label(@"Expression (CC11)",NSMakeRect(350,y,240,22))];
+  y+=26;
+  for(unsigned channel=0;channel<16;++channel){
+    [_document addSubview:label([NSString stringWithFormat:@"%u",channel+1],NSMakeRect(14,y,70,26))];
+    for(unsigned kind=0;kind<2;++kind){
+      POEditorRouting *popup=[[POEditorRouting alloc] initWithFrame:NSMakeRect(kind ? 350 : 90,y,240,26) pullsDown:NO];
+      popup.session=session;
+      popup.generation=generation;
+      popup.channel=channel;
+      popup.expression=kind!=0;
+      popup.target=self;
+      popup.action=@selector(routingChanged:);
+      popup.identifier=[NSString stringWithFormat:@"routing-%@-%u",kind ? @"expression" : @"manual",channel+1];
+      popup.accessibilityLabel=[NSString stringWithFormat:@"Channel %u %@",channel+1,kind ? @"expression" : @"manual"];
+      [popup addItemWithTitle:@"Disconnected"];
+      popup.lastItem.tag=-1;
+      NSArray *choices=kind ? metadata[@"Enclosures"] : metadata[@"Manuals"];
+      for(NSDictionary *choice in choices){
+        [popup addItemWithTitle:[NSString stringWithFormat:@"%@ (%@)",choice[@"Name"],choice[@"Index"]]];
+        popup.lastItem.tag=[choice[@"Index"] integerValue];
+      }
+      [_document addSubview:popup];
+      [_routing addObject:popup];
+    }
+    y+=32;
+  }
+  y+=14;
   for(NSDictionary *m in metadata[@"Manuals"]){NSString *text=[NSString stringWithFormat:@"%@ · MIDI %@–%ld",m[@"Name"],m[@"FirstMIDINote"],[m[@"FirstMIDINote"] integerValue]+[m[@"KeyCount"] integerValue]-1];[_document addSubview:label(text,NSMakeRect(14,y,width,22))];y+=26;}
   for(NSDictionary *manual in metadata[@"Manuals"]){
     NSArray *couplers=[metadata[@"Couplers"] filteredArrayUsingPredicate:
@@ -206,6 +259,19 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
   _status.toolTip=_status.stringValue;
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
+  NSDictionary *configuration=state[@"data"];
+  for(POEditorRouting *popup in _routing){
+    NSArray *channels=configuration[popup.expression ? @"EnclosureForChannel" : @"ManualForChannel"];
+    popup.enabled=ready && !loading && channels.count==16;
+    if(channels.count!=16)continue;
+    NSInteger destination=[channels[popup.channel] integerValue];
+    if(![popup.menu itemWithTag:destination]){
+      [popup addItemWithTitle:[NSString stringWithFormat:@"Unavailable (%ld)",destination]];
+      popup.lastItem.tag=destination;
+      popup.lastItem.enabled=NO;
+    }
+    if(popup.selectedItem.tag!=destination)[popup selectItemWithTag:destination];
+  }
   NSArray *switchValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Switches"] : nil;
   NSArray *expressionValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Expression"] : nil;
   NSArray *couplerValues=[registration isKindOfClass:NSDictionary.class] ? registration[@"Couplers"] : nil;

@@ -54,6 +54,7 @@ public:
   void load(const std::filesystem::path &, const HostSettings & = {},LoadControl * = nullptr);
   void unload() noexcept;
   bool loaded() const noexcept;
+  HostStatus updateMidiRouting(unsigned channel,int manual,int enclosure) noexcept;
   unsigned latencyFrames() const noexcept;
   std::uint64_t processedFrames() const noexcept;
   unsigned activeSamplers() const noexcept;

@@ -56,7 +56,9 @@ The current development component is ad-hoc signed. Developer ID signing, notari
 4. Enable the organ's relevant switches and adjust its expression controls.
 5. Play from your MIDI keyboard or add notes to the Logic track.
 
-The default routing sends MIDI channel 1 to the organ's first manual. The current editor has no MIDI routing panel; other manuals require routing configured through the plug-in's host/API state.
+The MIDI Routing section provides manual/pedal and expression destinations for each of MIDI channels 1–16. Choose a destination by name, or choose Disconnected. Expression routing maps CC11 to the selected enclosure, Master or windchest expression control.
+
+Selections take effect on the next audio block and save with the project. Changing a manual destination releases held notes on the previous manual, including notes played by other channels sharing that manual. The initial configuration sends channel 1 to manual 1 and expression index 0, with other channels disconnected.
 
 ## Organ compatibility
 
