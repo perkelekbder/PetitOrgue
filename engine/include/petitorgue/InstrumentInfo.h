@@ -31,7 +31,20 @@ struct EnclosureInfo {
   std::string name;
   bool internal; // Synthesized engine enclosure, not declared in the ODF.
 };
+// Image panels retain ODF coordinates; control indices address the registration arrays.
+struct ConsoleLayerInfo {
+  unsigned kind=0,index=0; // 0 image, 1 switch, 2 stop, 3 coupler
+  bool tiled=false; // Nonzero ODF tile offsets need additional renderer support.
+  std::string name,offImage,onImage,offMask,onMask;
+  int x=0,y=0,width=0,height=0,mouseX=0,mouseY=0,mouseWidth=0,mouseHeight=0,radius=-1;
+};
+struct ConsolePanelInfo {
+  std::string name;
+  unsigned width=0,height=0;
+  std::vector<ConsoleLayerInfo> layers;
+};
 struct InstrumentInfo {
+  std::vector<ConsolePanelInfo> panels;
   std::string name;
   double tailSeconds=0; // Conservative prepared sample-release estimate.
   std::vector<ManualInfo> manuals;

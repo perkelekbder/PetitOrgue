@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "petitorgue/Engine.h"
 #include "RuntimeContext.h"
+#include "ConsoleLayout.h"
 #include <algorithm>
 #include <cstdint>
 #include <cerrno>
@@ -50,6 +51,7 @@ struct Engine::Impl {
   runtime::Context context;
   runtime::Context *callContext() { return settings.mode!=RenderMode::Reference ? &context : nullptr; }
   std::vector<float> scratch;
+  std::vector<ConsolePanelInfo> panels;
   std::vector<GOStop *> stops;
   std::vector<GOCoupler *> couplers;
   ~Impl() {
@@ -84,6 +86,7 @@ struct Engine::Impl {
     GOConfigReader reader(database);
     files.SetDirectory(path.parent_path().string());
     model.Load(reader);
+    panels=consoleLayout(path,odf.GetContent());
     check();
     if(control){control->total.store(2*model.GetCacheObjects().size()+3,std::memory_order_relaxed);step();}
     // Internal enclosure ordering follows GOOrganController: ODF enclosures,
@@ -174,6 +177,7 @@ InstrumentInfo Engine::instrumentInfo() const {
   // One second of conservative scheduling/decoder/filter-drain allowance.
   // Continuous enabled effect sounds can still require explicit user silence.
   if(info.tailSeconds>0)info.tailSeconds+=1;
+  info.panels=requireLoaded().panels;
   info.name=model.GetOrganName().ToStdString(wxConvUTF8);
   for(unsigned n=model.GetFirstManualIndex();n<model.GetODFManualCount();++n) {
     auto *m=model.GetManual(n);

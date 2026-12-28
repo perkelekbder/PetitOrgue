@@ -17,6 +17,7 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 - Native AUv2 stereo instrument for Apple Silicon Macs
 - GrandOrgue-based sample playback inside Logic Pro
 - Native editor with an organ file picker, stops and couplers grouped by manual, switch controls, and expression sliders
+- Select image-based console panels supplied by the organ, with clickable switches, stops and couplers
 - Background organ loading with progress and cancellation
 - Keep playing the current organ while a replacement prepares
 - Save and recall the organ path, MIDI routing, stops, couplers, switches, and expression with the host project
@@ -28,7 +29,7 @@ Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code
 - Tested Logic playback, project recall, and offline/realtime bouncing with the bundled demo organ
 - Passed Apple's strict Audio Unit validation in both in-process and out-of-process modes for the recorded development build
 
-This is a development build. The current interface exposes stops, couplers, switches and expression controls; it does not reproduce GrandOrgue's graphical organ console. Derived stops and couplers are shown read-only. Standard Audio Unit parameter automation is not implemented.
+This is a development build. The interface includes native controls and an initial viewer for organ-supplied console images. Derived stops and couplers are shown read-only. Standard Audio Unit parameter automation is not implemented.
 
 ## Connect Logic
 
@@ -77,6 +78,14 @@ A failed background load now shows the engine’s error description alongside th
 The editor lists stops and couplers grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
 
 If a replacement organ fails to load or you cancel before it is published, the current organ stays available. Click **Unload** to release the selected organ.
+
+## Console graphics
+
+After loading an organ, select **Console** and choose a panel from the menu. The plug-in reads panel backgrounds, button images and positions from the `.organ` file; keep the organ's image folders alongside its samples. Click a switch, stop or coupler to change it. Button images follow the engine's registration, including changes made in **Controls**, and use the same project saving and change notifications.
+
+This first version supports explicit numeric panel dimensions, positioned image controls, PNG transparency, and main or additional panels in the legacy and GUI-element formats. All four panels in the normal-resolution Friesach definition were checked. Panels scale to the editor width and scroll vertically. Derived controls display their state but cannot be clicked.
+
+Console support is partial: generated GrandOrgue layouts, separate image masks, tiled artwork, text overlays, animated keyboards, pistons, combination systems and graphical expression controls are not implemented. Unsupported elements may be absent; a missing image or an unsupported mask/tile configuration shows a message. **Console** is disabled when no compatible panel is found. Use **Controls** for MIDI routing, expression and controls missing from the artwork. Panel selection is local to the editor and is not saved with the host project.
 
 ## Save and recall
 

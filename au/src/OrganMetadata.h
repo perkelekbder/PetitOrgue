@@ -28,6 +28,21 @@ inline CFDictionaryRef encode(const std::string &path,bool prepared,const std::o
   text(root.get(),CFSTR("OrganPath"),path);boolean(root.get(),CFSTR("Prepared"),prepared);boolean(root.get(),CFSTR("Loaded"),bool(info));
   text(root.get(),CFSTR("ConfiguredGeneration"),std::to_string(configured));text(root.get(),CFSTR("InstalledGeneration"),std::to_string(installed));
   const InstrumentInfo empty;const auto &i=info ? *info : empty;text(root.get(),CFSTR("Name"),i.name);
+  list(root.get(),CFSTR("Panels"),i.panels,[](auto d,const ConsolePanelInfo &panel){
+    text(d,CFSTR("Name"),panel.name);
+    state::number(d,CFSTR("Width"),panel.width);state::number(d,CFSTR("Height"),panel.height);
+    list(d,CFSTR("Layers"),panel.layers,[](auto layer,const ConsoleLayerInfo &l){
+      boolean(layer,CFSTR("Tiled"),l.tiled);
+      text(layer,CFSTR("Name"),l.name);text(layer,CFSTR("OffImage"),l.offImage);text(layer,CFSTR("OnImage"),l.onImage);
+      text(layer,CFSTR("OffMask"),l.offMask);text(layer,CFSTR("OnMask"),l.onMask);
+      state::number(layer,CFSTR("Kind"),l.kind);state::number(layer,CFSTR("Index"),l.index);
+      state::number(layer,CFSTR("X"),l.x);state::number(layer,CFSTR("Y"),l.y);
+      state::number(layer,CFSTR("Width"),l.width);state::number(layer,CFSTR("Height"),l.height);
+      state::number(layer,CFSTR("MouseX"),l.mouseX);state::number(layer,CFSTR("MouseY"),l.mouseY);
+      state::number(layer,CFSTR("MouseWidth"),l.mouseWidth);state::number(layer,CFSTR("MouseHeight"),l.mouseHeight);
+      state::number(layer,CFSTR("Radius"),l.radius);
+    });
+  });
   list(root.get(),CFSTR("Manuals"),i.manuals,[](auto d,const ManualInfo &m){
     state::number(d,CFSTR("Index"),m.index);text(d,CFSTR("Name"),m.name);
     state::number(d,CFSTR("FirstMIDINote"),m.firstMidiNote);state::number(d,CFSTR("KeyCount"),m.keyCount);
