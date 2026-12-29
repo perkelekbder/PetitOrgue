@@ -8,6 +8,8 @@ Load a GrandOrgue `.organ` file, choose your registration, and play or record it
 
 If you find a bug or have a feature request, please [open a GitHub issue](https://github.com/perkelekbder/PetitOrgue/issues).
 
+For priorities, planned milestones and the next incremental tasks, see the [development strategy](DEVELOPMENT_STRATEGY.md).
+
 If you'd like to support me, check out my melodic metal band, IGNEA. If that's your kind of music, consider [becoming a patron](https://www.patreon.com/cw/helleignea)—you'll also get access to more than five years of backstage content.
 
 Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code.
