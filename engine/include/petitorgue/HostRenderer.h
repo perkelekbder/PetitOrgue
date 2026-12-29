@@ -59,6 +59,7 @@ public:
   std::uint64_t processedFrames() const noexcept;
   unsigned activeSamplers() const noexcept;
   Registration registration() const; // Serialized caller; allocates.
+  SampleMemoryInfo refreshSampleMemory(); // Control lane; may overlap process().
   InstrumentInfo instrumentInfo() const; // Prepared/control lane; allocates.
   void restoreRegistration(const Registration &); // Prepared/off-audio use.
   bool readRegistration(std::span<std::uint8_t>,std::span<std::uint8_t>,std::span<std::uint8_t> stops={},std::span<std::uint8_t> couplers={}) const noexcept;

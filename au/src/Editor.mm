@@ -282,7 +282,8 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 }
 - (void)refresh {
   NSDictionary *load=readDictionary(_unit,api::asyncLoadStatus);
-  BOOL loading=[load[@"State"] isEqual:@"Queued"] || [load[@"State"] isEqual:@"Preparing"];
+  BOOL finalizing=[load[@"State"] isEqual:@"Finalizing"];
+  BOOL loading=finalizing || [load[@"State"] isEqual:@"Queued"] || [load[@"State"] isEqual:@"Preparing"];
   if(_loadToken && !loading && ![load[@"State"] isEqual:@"Selected"] && [_loadToken isEqual:load[@"Token"]]) {
     if([load[@"State"] isEqual:@"Failed"]){
       NSString *detail=[load[@"Message"] isKindOfClass:NSString.class] ? load[@"Message"] : @"";
@@ -291,7 +292,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
     else if([load[@"State"] isEqual:@"Cancelled"])_error=@"Loading cancelled. The previous selection is kept.";
     _loadToken=nil;
   }
-  _progress.hidden=!loading;_cancel.hidden=!loading;_cancel.enabled=loading && [_loadToken isEqual:load[@"Token"]];
+  _progress.hidden=!loading;_cancel.hidden=!loading;_cancel.enabled=loading && !finalizing && [_loadToken isEqual:load[@"Token"]];
   if(loading){double total=[load[@"Total"] doubleValue];_progress.indeterminate=total<=0;if(total>0){[_progress stopAnimation:nil];_progress.doubleValue=MIN(1.0,[load[@"Completed"] doubleValue]/total);}else [_progress startAnimation:nil];}
   else [_progress stopAnimation:nil];
   NSDictionary *m=readDictionary(_unit,api::organMetadata);if(!m)return;
@@ -300,9 +301,18 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   BOOL ready=[m[@"Loaded"] boolValue] && ![m[@"ConfiguredGeneration"] isEqual:@"0"] && [m[@"ConfiguredGeneration"] isEqual:m[@"InstalledGeneration"]];
   _title.stringValue=[m[@"Name"] length] ? m[@"Name"] : @"Petit Orgue";
   _status.textColor=(!loading && _error) ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
-  _status.stringValue=loading ? @"Preparing organ… You can keep playing or cancel this load." : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
+  _status.stringValue=loading ? (finalizing ? (ready ? @"Securing sample RAM… Finishing the organ switch." : @"Finishing organ switch… Play a note if the audio host is idle.") : @"Preparing organ… You can keep playing or cancel this load.") : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
   if(_displayMode.selectedSegment==1 && ready && !loading && !_error)
     _status.stringValue=_console.notice ?: @"Image console: switches, stops and couplers. Use Controls for expression and routing.";
+  if(ready && !loading && !_error && [m[@"SampleMemoryBytes"] unsignedLongLongValue]){
+    const double gib=[m[@"SampleMemoryBytes"] doubleValue]/(1024.0*1024*1024);
+    const BOOL resident=[m[@"ResidentSampleBytes"] unsignedLongLongValue]>=[m[@"SampleMemoryBytes"] unsignedLongLongValue];
+    NSString *amount=gib>=1 ? [NSString stringWithFormat:@"%.1f GiB",gib] : [NSString stringWithFormat:@"%.0f MiB",gib*1024];
+    NSString *memory=resident ? [NSString stringWithFormat:@"Sample RAM: %@ resident.",amount] :
+      [NSString stringWithFormat:@"Sample RAM: %@; residency unavailable (%@). Paging may interrupt playback.",amount,m[@"SampleMemoryStatus"] ?: @"system limit"];
+    _status.stringValue=[_status.stringValue stringByAppendingFormat:@" %@",memory];
+    if(!resident && gib>=1)_status.textColor=NSColor.systemOrangeColor;
+  }
   _status.toolTip=_status.stringValue;
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
   NSDictionary *configuration=state[@"data"];

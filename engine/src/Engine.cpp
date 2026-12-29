@@ -2,6 +2,7 @@
 #include "petitorgue/Engine.h"
 #include "RuntimeContext.h"
 #include "ConsoleLayout.h"
+#include "SampleMemory.h"
 #include <algorithm>
 #include <cstdint>
 #include <cerrno>
@@ -54,6 +55,7 @@ struct Engine::Impl {
   std::vector<ConsolePanelInfo> panels;
   std::vector<GOStop *> stops;
   std::vector<GOCoupler *> couplers;
+  runtime::SampleMemory sampleMemory; // Destroy before the sample pool and model.
   ~Impl() {
     if (sound.IsStreaming()) sound.SetStreaming(false);
     if (sound.IsUsed()) sound.SetUsed(false);
@@ -133,6 +135,7 @@ struct Engine::Impl {
     sound.StartEngine(); sound.SetUsed(true); sound.SetStreaming(true);
     for (auto listener : model.GetLifecycleListeners()) listener->PreparePlayback();
     for (auto listener : model.GetLifecycleListeners()) listener->StartPlayback();
+    if(s.mode!=RenderMode::Reference)sampleMemory.prepare(context.samplePool,context.samplePoolBytes,control);
     step();
   }
 };
@@ -160,6 +163,14 @@ Engine::Impl &Engine::requireLoaded() const {
   if (!impl_) throw std::logic_error("No organ loaded");
   return *impl_;
 }
+SampleMemoryInfo Engine::refreshSampleMemory() {
+  auto &i=requireLoaded();
+  if(i.sampleMemory.residentBytes()!=i.context.samplePoolBytes)
+    i.sampleMemory.prepare(i.context.samplePool,i.context.samplePoolBytes,nullptr);
+  SampleMemoryInfo info{i.memory.GetAllocSize(),i.sampleMemory.residentBytes(),i.sampleMemory.status()};
+  if(info.residentBytes && info.residentBytes<info.allocatedBytes)info.status="Partial";
+  return info;
+}
 std::string Engine::organName() const { return requireLoaded().model.GetOrganName().ToStdString(); }
 InstrumentInfo Engine::instrumentInfo() const {
   auto &model=requireLoaded().model;InstrumentInfo info;
@@ -177,6 +188,10 @@ InstrumentInfo Engine::instrumentInfo() const {
   // One second of conservative scheduling/decoder/filter-drain allowance.
   // Continuous enabled effect sounds can still require explicit user silence.
   if(info.tailSeconds>0)info.tailSeconds+=1;
+  info.sampleMemoryBytes=requireLoaded().memory.GetAllocSize();
+  info.residentSampleBytes=requireLoaded().sampleMemory.residentBytes();
+  info.sampleMemoryStatus=requireLoaded().sampleMemory.status();
+  if(info.residentSampleBytes && info.residentSampleBytes<info.sampleMemoryBytes)info.sampleMemoryStatus="Partial";
   info.panels=requireLoaded().panels;
   info.name=model.GetOrganName().ToStdString(wxConvUTF8);
   for(unsigned n=model.GetFirstManualIndex();n<model.GetODFManualCount();++n) {

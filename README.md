@@ -57,6 +57,8 @@ The current development component is ad-hoc signed. Developer ID signing, notari
 4. Enable the organ's relevant switches and adjust its expression controls.
 5. Play from your MIDI keyboard or add notes to the Logic track.
 
+The final **Securing sample RAM** step finishes the organ switch and cannot be cancelled.
+
 The MIDI Routing section provides manual/pedal and expression destinations for each of MIDI channels 1–16. Choose a destination by name, or choose Disconnected. Expression routing maps CC11 to the selected enclosure, Master or windchest expression control.
 
 Selections take effect on the next audio block and save with the project. Changing a manual destination releases held notes on the previous manual, including notes played by other channels sharing that manual. The initial configuration sends channel 1 to manual 1 and expression index 0, with other channels disconnected.
@@ -64,6 +66,12 @@ Selections take effect on the next audio block and save with the project. Changi
 ## Organ compatibility
 
 Petit Orgue loads GrandOrgue organ definition files and their samples. Keep the full sample set available on disk; selecting an `.organ` file alone does not copy its samples into the plug-in or Logic project.
+
+The loader enables GrandOrgue's lossless sample compression by default to reduce RAM use. Compression preserves the loaded sample values and release variants; it does not lower the sample bit depth or alter the files on disk. Loading may take longer. Large sample sets still need enough available RAM for the organ and the rest of the Logic project; memory pressure can cause audio-thread page faults and CPU spikes even with a single stop.
+
+During loading, the engine also attempts to reserve its prepared sample pool in resident RAM. Instances in the same plug-in process normally share a budget of half the Mac's physical RAM. A background replacement can temporarily overlap its predecessor within a ceiling of three quarters of physical RAM; macOS may impose a tighter limit. The editor reports the sample RAM amount and whether residency was secured. Reservations are released when an organ is unloaded or its instance is destroyed.
+
+If a large organ reports that residency is unavailable, unload the previous organ or close unused instances, then load it again. An organ retained during background replacement also counts against the budget. Resident samples avoid sample-paging stalls, but demanding registrations can still exceed the available CPU budget.
 
 The bundled GrandOrgue demo is the reference instrument used for the recorded tests. Compatibility with every third-party sample set and every sandboxed host configuration has not been established. Sample sets have their own licenses and are not automatically covered by Petit Orgue's license.
 

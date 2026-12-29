@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <cassert>
 #include <pthread.h>
@@ -10,7 +11,13 @@
 // between instances. Scope also covers model events and loading, since sample
 // selection can happen before entering the audio graph.
 namespace petitorgue::runtime {
-struct Context { std::uint32_t randomState=1; bool transportReset=false; bool precise=false; };
+struct Context {
+  std::uint32_t randomState=1;
+  bool transportReset=false,precise=false;
+  // Recorded only while the loader grows this instance's immutable sample pool.
+  const void *samplePool=nullptr;
+  std::size_t samplePoolBytes=0;
+};
 class ResetScope {
   Context &context;
   bool previous;

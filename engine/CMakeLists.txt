@@ -110,7 +110,7 @@ foreach(file IN LISTS task_family)
     list(APPEND sources "${copy}")
   endif()
 endforeach()
-set(runtime_adaptations sound/GOSoundOrganEngine.cpp scheduler/GOScheduler.cpp
+set(runtime_adaptations core/GOMemoryPool.cpp sound/GOSoundOrganEngine.cpp scheduler/GOScheduler.cpp
   sound/tasks/GOSoundTaskBase.cpp sound/tasks/GOSoundWindchestGroupTask.cpp
   sound/tasks/GOSoundTouchTask.cpp sound/tasks/GOSoundOutputTask.cpp
   sound/providers/GOSoundProvider.cpp sound/playing/GOSoundAudioSection.cpp
@@ -118,8 +118,13 @@ set(runtime_adaptations sound/GOSoundOrganEngine.cpp scheduler/GOScheduler.cpp
   sound/tasks/GOSoundWindchestTask.cpp sound/tasks/GOSoundTremulantTask.cpp midi/elements/GOMidiSender.cpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS adapt_runtime.py)
 foreach(path IN LISTS runtime_adaptations)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UPSTREAM}/src/grandorgue/${path}")
-  list(REMOVE_ITEM sources "${UPSTREAM}/src/grandorgue/${path}" "${adapted_root}/${path}")
+  if(path MATCHES "^core/")
+    set(original "${UPSTREAM}/src/${path}")
+  else()
+    set(original "${UPSTREAM}/src/grandorgue/${path}")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${original}")
+  list(REMOVE_ITEM sources "${original}" "${adapted_root}/${path}")
   list(APPEND sources "${adapted_root}/${path}")
 endforeach()
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/adapt_runtime.py"

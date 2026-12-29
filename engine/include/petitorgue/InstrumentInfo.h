@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <string>
+#include <cstdint>
 #include <vector>
 
 namespace petitorgue {
@@ -43,9 +44,15 @@ struct ConsolePanelInfo {
   unsigned width=0,height=0;
   std::vector<ConsoleLayerInfo> layers;
 };
+struct SampleMemoryInfo {
+  std::uint64_t allocatedBytes=0,residentBytes=0;
+  std::string status;
+};
 struct InstrumentInfo {
   std::vector<ConsolePanelInfo> panels;
   std::string name;
+  std::uint64_t sampleMemoryBytes=0,residentSampleBytes=0;
+  std::string sampleMemoryStatus; // Prepared RAM reservation result, not preset data.
   double tailSeconds=0; // Conservative prepared sample-release estimate.
   std::vector<ManualInfo> manuals;
   std::vector<SwitchInfo> switches;

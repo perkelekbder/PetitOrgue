@@ -65,6 +65,9 @@ public:
   std::uint64_t installedGeneration() const noexcept;
   // Control lane, with validated destinations. Applied on the next audio block.
   HostStatus updateMidiRouting(std::uint64_t generation,unsigned channel,int manual,int enclosure) noexcept;
+  // Control lane, serialized with collection/destruction. The published view
+  // keeps its slot alive while a residency retry overlaps audio processing.
+  HostStatus refreshSampleMemory(std::uint64_t generation,SampleMemoryInfo &);
   bool hasPending() const noexcept;
   unsigned latencyFrames() const noexcept;
   // Control lane only, serialized with collection/destruction. Coherent last

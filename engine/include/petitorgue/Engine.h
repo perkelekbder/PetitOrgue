@@ -34,6 +34,9 @@ public:
   void unload() noexcept;
   bool loaded() const noexcept;
   std::string organName() const;
+  // Control lane, serialized with load/unload and other control operations.
+  // May overlap rendering: only immutable sample pages/residency are touched.
+  SampleMemoryInfo refreshSampleMemory();
   InstrumentInfo instrumentInfo() const; // Serialized control lane; allocates.
   unsigned manualCount() const; // includes pedal slot 0 if present
   unsigned firstManual() const;

@@ -28,6 +28,9 @@ inline CFDictionaryRef encode(const std::string &path,bool prepared,const std::o
   text(root.get(),CFSTR("OrganPath"),path);boolean(root.get(),CFSTR("Prepared"),prepared);boolean(root.get(),CFSTR("Loaded"),bool(info));
   text(root.get(),CFSTR("ConfiguredGeneration"),std::to_string(configured));text(root.get(),CFSTR("InstalledGeneration"),std::to_string(installed));
   const InstrumentInfo empty;const auto &i=info ? *info : empty;text(root.get(),CFSTR("Name"),i.name);
+  state::number(root.get(),CFSTR("SampleMemoryBytes"),i.sampleMemoryBytes);
+  state::number(root.get(),CFSTR("ResidentSampleBytes"),i.residentSampleBytes);
+  text(root.get(),CFSTR("SampleMemoryStatus"),i.sampleMemoryStatus);
   list(root.get(),CFSTR("Panels"),i.panels,[](auto d,const ConsolePanelInfo &panel){
     text(d,CFSTR("Name"),panel.name);
     state::number(d,CFSTR("Width"),panel.width);state::number(d,CFSTR("Height"),panel.height);

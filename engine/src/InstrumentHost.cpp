@@ -131,6 +131,13 @@ InstrumentHost::Retired InstrumentHost::takeRetired() noexcept {
   Retired result;result.slot_.reset(retired_.exchange(nullptr,std::memory_order_acq_rel));return result;
 }
 std::uint64_t InstrumentHost::installedGeneration() const noexcept { return installed_.load(std::memory_order_acquire); }
+HostStatus InstrumentHost::refreshSampleMemory(std::uint64_t generation,SampleMemoryInfo &info) {
+  auto *slot=registrationView_.load(std::memory_order_acquire);
+  if(!slot || !generation || slot->generation!=generation)return HostStatus::StaleGeneration;
+  if(!slot->renderer.loaded())return HostStatus::NotLoaded;
+  info=slot->renderer.refreshSampleMemory();
+  return HostStatus::Ok;
+}
 bool InstrumentHost::hasPending() const noexcept { return phase_.load(std::memory_order_acquire)!=Phase::Empty; }
 unsigned InstrumentHost::latencyFrames() const noexcept { return format_.timing==EventTiming::SampleAccurate ? 0 : format_.engine.blockFrames; }
 HostStatus InstrumentHost::updateMidiRouting(std::uint64_t generation,unsigned channel,int manual,int enclosure) noexcept {

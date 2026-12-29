@@ -6,13 +6,27 @@ import sys
 upstream, output = map(Path, sys.argv[1:])
 adapted = {}
 def edit(path, old, new, count=1):
-    base=output/path if path.startswith('model/') or path=='sound/playing/GOSoundStream.cpp' else upstream/'src/grandorgue'/path
+    if path.startswith('core/'): base=upstream/'src'/path
+    else: base=output/path if path.startswith('model/') or path=='sound/playing/GOSoundStream.cpp' else upstream/'src/grandorgue'/path
     source = adapted.get(path, base.read_text())
     if source.count(old) != count:
         raise RuntimeError(f'Unexpected upstream context in {path}: {old!r}')
     adapted[path] = source.replace(old, new)
 def branch(path, signature, code):
     edit(path, signature+' {', signature+' {\n'+code)
+
+# Observe the prepared pool extent without changing upstream headers/layouts.
+# Pinning is deferred until loading has finished, on the loader lane.
+edit('core/GOMemoryPool.cpp',
+     '  m_PoolEnd = m_PoolStart + m_PoolSize;\n}\n\nvoid GOMemoryPool::TouchMemory',
+     '''  m_PoolEnd = m_PoolStart + m_PoolSize;
+  if (auto *context=petitorgue::runtime::current()) {
+    context->samplePool=m_PoolStart;
+    context->samplePoolBytes=m_PoolSize;
+  }
+}
+
+void GOMemoryPool::TouchMemory''')
 
 branch('sound/GOSoundOrganEngine.cpp', '''bool GOSoundOrganEngine::ProcessAudioCallback(
   unsigned outputIndex, GOSoundBufferPlanarMutable &outBuffer)''', '''  if (petitorgue::runtime::singleOwner()) {

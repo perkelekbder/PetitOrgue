@@ -111,6 +111,7 @@ unsigned HostRenderer::latencyFrames() const noexcept {
 std::uint64_t HostRenderer::processedFrames() const noexcept { return state_ ? state_->position : 0; }
 unsigned HostRenderer::activeSamplers() const noexcept { return state_ ? state_->engine.activeSamplers() : 0; }
 Registration HostRenderer::registration() const {if(!state_)throw std::logic_error("No instrument");return state_->engine.registration();}
+SampleMemoryInfo HostRenderer::refreshSampleMemory() {if(!state_)throw std::logic_error("No instrument");return state_->engine.refreshSampleMemory();}
 InstrumentInfo HostRenderer::instrumentInfo() const {if(!state_)throw std::logic_error("No instrument");return state_->engine.instrumentInfo();}
 bool HostRenderer::readRegistration(std::span<std::uint8_t> switches,std::span<std::uint8_t> expression,std::span<std::uint8_t> stops,std::span<std::uint8_t> couplers) const noexcept {
   return state_ && state_->engine.readRegistration(switches,expression,stops,couplers);

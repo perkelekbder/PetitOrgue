@@ -58,7 +58,9 @@ GOConfig::GOConfig(
     ODFCheck(this, GENERAL, wxT("StrictODFCheck"), false),
     ODFHw1Check(this, GENERAL, wxT("ODFHw1Check"), false),
     LoadChannels(this, GENERAL, wxT("Channels"), 0, 2, 2),
-    LosslessCompression(this, GENERAL, wxT("LosslessCompression"), false),
+    // Reduce the resident sample footprint without reducing sample precision.
+    // Large raw sample sets can otherwise fault macOS-compressed pages on playback.
+    LosslessCompression(this, GENERAL, wxT("LosslessCompression"), true),
     ManagePolyphony(this, GENERAL, wxT("ManagePolyphony"), true),
     ScaleRelease(this, GENERAL, wxT("ScaleRelease"), true),
     RandomizeSpeaking(this, GENERAL, wxT("RandomizeSpeaking"), true),
