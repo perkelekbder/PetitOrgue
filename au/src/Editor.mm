@@ -58,6 +58,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSMutableArray<POEditorRouting *> *_routing;
   NSTimer *_timer;
   NSOpenPanel *_panel;
+  NSPanel *_about;
   NSString *_identity,*_error,*_selectedPath;
   NSString *_loadToken;
   NSProgressIndicator *_progress;
@@ -99,7 +100,10 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   // The main console is a direct child: no clip view, border or scrollers.
   NSViewController *controller=[[NSViewController alloc] init];
   controller.view=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,640,560)];
-  [controller.view addSubview:label(@"Settings",NSMakeRect(16,12,608,24),16)];
+  [controller.view addSubview:label(@"Settings",NSMakeRect(16,12,480,24),16)];
+  NSButton *about=[NSButton buttonWithTitle:@"About…" target:self action:@selector(showAbout:)];
+  about.frame=NSMakeRect(540,10,84,26);about.controlSize=NSControlSizeSmall;about.identifier=@"about";
+  [controller.view addSubview:about];
   _path=[[NSTextField alloc] initWithFrame:NSMakeRect(16,44,608,24)];
   _path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";
   _path.cell.usesSingleLineMode=YES;_path.cell.scrollable=YES;_path.lineBreakMode=NSLineBreakByTruncatingMiddle;
@@ -119,9 +123,9 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];[_timer invalidate];_timer=nil;
   if(self.window){__weak PetitOrgueEditorV1 *weakSelf=self;_timer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *){[weakSelf refresh];}];[NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];[self refresh];}
-  else {[_settingsPopover close];[_panel cancel:nil];_panel=nil;[_progress stopAnimation:nil];[self cancelLoad:nil];}
+  else {[self closeAbout:nil];[_settingsPopover close];[_panel cancel:nil];_panel=nil;[_progress stopAnimation:nil];[self cancelLoad:nil];}
 }
-- (void)dealloc {[_timer invalidate];[_panel cancel:nil];}
+- (void)dealloc {[_timer invalidate];[_panel cancel:nil];if(_about.sheetParent)[_about.sheetParent endSheet:_about];[_about orderOut:nil];}
 - (void)layout {
   [super layout];
   const CGFloat width=self.bounds.size.width,height=self.bounds.size.height,footer=36;
@@ -141,6 +145,71 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   if(_settingsPopover.shown){[_settingsPopover close];return;}
   [self refresh];
   [_settingsPopover showRelativeToRect:_settings.bounds ofView:_settings preferredEdge:NSMinYEdge];
+}
+- (void)closeAbout:(id)sender {
+  if(_about.sheetParent)[_about.sheetParent endSheet:_about];
+  [_about orderOut:nil];_about=nil;
+}
+- (void)showAbout:(id)sender {
+  if(!self.window || _about.sheetParent)return;
+  [_settingsPopover close];
+  _about=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,420,300) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+  _about.releasedWhenClosed=NO;_about.title=@"About Petit Orgue";
+  POEditorDocument *content=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,420,300)];_about.contentView=content;
+  NSBundle *bundle=[NSBundle bundleForClass:self.class];
+  NSString *version=[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+  NSArray *lines=@[@"Petit Orgue",@"A virtual pipe organ for your DAW.",
+    [NSString stringWithFormat:@"Version %@",version],@"Cuck coded by Yevhenii Zhytniuk",
+    @"Powered by the GrandOrgue engine.",@"Free and open source · GPL v3 or later."];
+  const CGFloat positions[]={22,60,89,130,173,195};
+  for(NSUInteger n=0;n<lines.count;++n){
+    NSTextField *text=label(lines[n],NSMakeRect(20,positions[n],380,n ? 22 : 32),n ? (n==3 ? 13 : 12) : 24);
+    text.alignment=NSTextAlignmentCenter;
+    if(!n)text.font=[NSFont systemFontOfSize:24 weight:NSFontWeightSemibold];
+    else if(n!=3)text.textColor=NSColor.secondaryLabelColor;
+    if(n==3)text.identifier=@"aboutCredit";
+    [content addSubview:text];
+  }
+  NSButton *github=[NSButton buttonWithTitle:@"GitHub" target:self action:@selector(openGitHub:)];
+  github.frame=NSMakeRect(20,250,80,28);github.identifier=@"aboutGitHub";[content addSubview:github];
+  NSButton *licenses=[NSButton buttonWithTitle:@"Credits & Licenses" target:self action:@selector(showCredits:)];
+  licenses.frame=NSMakeRect(106,250,168,28);licenses.identifier=@"aboutLicenses";[content addSubview:licenses];
+  NSButton *done=[NSButton buttonWithTitle:@"Done" target:self action:@selector(closeAbout:)];
+  done.frame=NSMakeRect(320,250,80,28);done.keyEquivalent=@"\r";done.identifier=@"aboutDone";[content addSubview:done];
+  [self.window beginSheet:_about completionHandler:nil];
+}
+- (void)openGitHub:(id)sender {
+  [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/perkelekbder/PetitOrgue"]];
+}
+- (void)showCredits:(id)sender {
+  if(!_about)return;
+  NSBundle *bundle=[NSBundle bundleForClass:self.class];
+  NSMutableString *text=[NSMutableString stringWithString:@"Petit Orgue\nCuck coded by Yevhenii Zhytniuk\n\nPowered by GrandOrgue, based on MyOrgan.\n\n"];
+  NSURL *resources=bundle.resourceURL;
+  NSMutableArray<NSURL *> *files=[NSMutableArray array];
+  for(NSString *name in @[@"LICENSE",@"UPSTREAM_AUTHORS",@"GRANDORGUE_LICENSE",@"ZITACONVOLVER_LICENSE"])
+    [files addObject:[resources URLByAppendingPathComponent:name]];
+  NSURL *thirdParty=[resources URLByAppendingPathComponent:@"ThirdPartyLicenses"];
+  NSDirectoryEnumerator *enumerator=[NSFileManager.defaultManager enumeratorAtURL:thirdParty includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:NSDirectoryEnumerationSkipsHiddenFiles errorHandler:nil];
+  NSMutableArray<NSURL *> *dependencies=[NSMutableArray array];
+  for(NSURL *url in enumerator){NSNumber *regular=nil;[url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];if(regular.boolValue)[dependencies addObject:url];}
+  [dependencies sortUsingComparator:^NSComparisonResult(NSURL *a,NSURL *b){return [a.path compare:b.path];}];[files addObjectsFromArray:dependencies];
+  for(NSURL *url in files){
+    NSString *body=[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+    NSString *name=[url.path substringFromIndex:resources.path.length+1];
+    [text appendFormat:@"%@\n%@\n\n",name,body ?: @"This notice could not be read from the plug-in bundle."];
+  }
+  _about.title=@"Credits & Licenses";
+  [_about setContentSize:NSMakeSize(600,440)];
+  POEditorDocument *content=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,600,440)];_about.contentView=content;
+  NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,16,568,366)];scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;scroll.borderType=NSNoBorder;
+  NSTextView *notices=[[NSTextView alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,366)];
+  notices.editable=NO;notices.richText=NO;notices.font=[NSFont systemFontOfSize:12];notices.string=text;notices.identifier=@"licenseNotices";
+  notices.textContainerInset=NSMakeSize(8,8);notices.verticallyResizable=YES;notices.horizontallyResizable=NO;
+  notices.autoresizingMask=NSViewWidthSizable;notices.textContainer.widthTracksTextView=YES;
+  scroll.documentView=notices;[content addSubview:scroll];
+  NSButton *done=[NSButton buttonWithTitle:@"Done" target:self action:@selector(closeAbout:)];
+  done.frame=NSMakeRect(504,398,80,28);done.keyEquivalent=@"\r";done.identifier=@"aboutDone";[content addSubview:done];
 }
 - (void)panelChanged:(id)sender {
   NSArray *panels=_consoleMetadata[@"Panels"];
