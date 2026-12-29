@@ -5,7 +5,7 @@
 
 namespace petitorgue::au {
 inline constexpr AudioComponentDescription description{kAudioUnitType_MusicDevice,'PtOg','PtOr',kAudioComponentFlag_SandboxSafe,0};
-inline constexpr UInt32 version=0x00000100;
+inline constexpr UInt32 version=0x00000101;
 // Prototype properties, global scope / element zero. Path is a CFStringRef
 // containing an absolute ODF path; empty means unload. Get returns a retained
 // CFString. Set runs on the single control/loader lane and can read samples.

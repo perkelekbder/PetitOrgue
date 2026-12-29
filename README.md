@@ -46,13 +46,13 @@ The current development component is ad-hoc signed. Developer ID signing, notari
 
 1. Open your Logic project and create a **Software Instrument** track.
 2. Open the track's instrument slot.
-3. Choose **AU Instruments → Petit Orgue → Prototype → Stereo**; the current development build is listed as **Prototype**.
+3. Choose **AU Instruments → Petit Orgue → Petit Orgue → Stereo**.
 4. Open the plug-in window to see the organ controls.
 
 ### 3. Load an organ
 
 1. Keep the organ's `.organ` file and its sample folders together in their original layout.
-2. Click **Browse…** and select the `.organ` file, or enter its path and click **Load**.
+2. Click **Select**, choose the `.organ` file, then click **Load**. You can also enter its path in Settings and click Load.
 3. Wait for the status to show **Ready**. Larger organs can take time to prepare; **Cancel** stops a pending load.
 4. Enable the organ's relevant switches and adjust its expression controls.
 5. Play from your MIDI keyboard or add notes to the Logic track.

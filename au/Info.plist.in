@@ -5,16 +5,16 @@
 <key>CFBundleIdentifier</key><string>org.petitorgue.prototype.au</string>
 <key>CFBundleName</key><string>Petit Orgue</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>AudioComponents</key><array><dict>
 <key>type</key><string>aumu</string>
 <key>subtype</key><string>PtOg</string>
 <key>manufacturer</key><string>PtOr</string>
-<key>name</key><string>Petit Orgue: Prototype</string>
-<key>description</key><string>Petit Orgue C++ organ instrument prototype</string>
+<key>name</key><string>Petit Orgue: Petit Orgue</string>
+<key>description</key><string>Petit Orgue virtual pipe organ</string>
 <key>factoryFunction</key><string>PetitOrgueFactory</string>
 <key>sandboxSafe</key><true/>
-<key>version</key><integer>256</integer>
+<key>version</key><integer>257</integer>
 </dict></array>
 </dict></plist>
