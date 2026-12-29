@@ -11,6 +11,8 @@ namespace api=petitorgue::au;
 @interface POEditorDocument : NSView @end
 @implementation POEditorDocument
 - (BOOL)isFlipped{return YES;}
+- (BOOL)isOpaque{return YES;}
+- (void)drawRect:(NSRect)dirty {[NSColor.windowBackgroundColor setFill];NSRectFill(dirty);}
 @end
 @interface POEditorSwitch : NSButton
 @property(nonatomic) uint64_t session;
@@ -40,9 +42,11 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 }
 @interface PetitOrgueEditorV1 : NSView {
   AudioUnit _unit;
-  NSTextField *_path,*_status,*_title;
+  NSTextField *_path,*_status,*_empty;
+  NSView *_footer;
+  NSButton *_select,*_load,*_unload,*_settings;
+  NSPopover *_settingsPopover;
   NSScrollView *_scroll;
-  NSSegmentedControl *_displayMode;
   NSPopUpButton *_panelChoice;
   POConsoleView *_console;
   NSDictionary *_consoleMetadata;
@@ -54,7 +58,7 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   NSMutableArray<POEditorRouting *> *_routing;
   NSTimer *_timer;
   NSOpenPanel *_panel;
-  NSString *_identity,*_error;
+  NSString *_identity,*_error,*_selectedPath;
   NSString *_loadToken;
   NSProgressIndicator *_progress;
   NSButton *_cancel;
@@ -71,43 +75,72 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (BOOL)isOpaque{return YES;}
 - (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill];NSRectFill(dirty); }
 - (instancetype)initWithUnit:(AudioUnit)unit {
-  if(!(self=[super initWithFrame:NSMakeRect(0,0,760,600)]))return nil;
+  if(!(self=[super initWithFrame:NSMakeRect(0,0,960,576)]))return nil;
   _unit=unit;_switches=[NSMutableArray array];_stops=[NSMutableArray array];_couplers=[NSMutableArray array];_sliders=[NSMutableArray array];_routing=[NSMutableArray array];
-  _title=label(@"Petit Orgue",NSMakeRect(20,16,720,30),22);_title.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];[self addSubview:_title];
-  NSTextField *subtitle=label(@"Load an organ, then play from your MIDI track.",NSMakeRect(20,51,720,20));subtitle.textColor=NSColor.secondaryLabelColor;[self addSubview:subtitle];
-  _path=[[NSTextField alloc] initWithFrame:NSMakeRect(20,82,430,26)];_path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";_path.autoresizingMask=NSViewWidthSizable;[self addSubview:_path];
+  _empty=label(@"Select and load an organ to show its console.",NSZeroRect,14);
+  _empty.alignment=NSTextAlignmentCenter;_empty.maximumNumberOfLines=3;_empty.lineBreakMode=NSLineBreakByWordWrapping;_empty.textColor=NSColor.secondaryLabelColor;
+  _empty.identifier=@"consolePlaceholder";[self addSubview:_empty];
+  _footer=[[NSView alloc] initWithFrame:NSZeroRect];_footer.identifier=@"footer";[self addSubview:_footer];
+  _select=[NSButton buttonWithTitle:@"Select" target:self action:@selector(browse:)];_select.identifier=@"browse";
+  _load=[NSButton buttonWithTitle:@"Load" target:self action:@selector(load:)];_load.identifier=@"load";
+  _unload=[NSButton buttonWithTitle:@"Unload" target:self action:@selector(unload:)];_unload.identifier=@"unload";
+  _settings=[NSButton buttonWithTitle:@"Settings" target:self action:@selector(showSettings:)];_settings.identifier=@"settings";
+  for(NSButton *button in @[_select,_load,_unload,_settings]){
+    button.controlSize=NSControlSizeSmall;button.font=[NSFont systemFontOfSize:NSFont.smallSystemFontSize];[_footer addSubview:button];
+  }
+  _status=label(@"No organ selected.",NSZeroRect,11);_status.identifier=@"status";
+  _status.lineBreakMode=NSLineBreakByTruncatingMiddle;[_footer addSubview:_status];
+  _progress=[[NSProgressIndicator alloc] initWithFrame:NSZeroRect];_progress.minValue=0;_progress.maxValue=1;_progress.hidden=YES;[_footer addSubview:_progress];
+  _cancel=[NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelLoad:)];
+  _cancel.controlSize=NSControlSizeSmall;_cancel.font=[NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+  _cancel.identifier=@"cancelLoad";_cancel.hidden=YES;[_footer addSubview:_cancel];
+
+  // Routing and fallback controls live in a separate transient settings surface.
+  // The main console is a direct child: no clip view, border or scrollers.
+  NSViewController *controller=[[NSViewController alloc] init];
+  controller.view=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,640,560)];
+  [controller.view addSubview:label(@"Settings",NSMakeRect(16,12,608,24),16)];
+  _path=[[NSTextField alloc] initWithFrame:NSMakeRect(16,44,608,24)];
+  _path.placeholderString=@"Select an .organ file";_path.identifier=@"organPath";
   _path.cell.usesSingleLineMode=YES;_path.cell.scrollable=YES;_path.lineBreakMode=NSLineBreakByTruncatingMiddle;
-  NSArray *titles=@[@"Browse…",@"Load",@"Unload"];NSArray *actions=@[NSStringFromSelector(@selector(browse:)),NSStringFromSelector(@selector(load:)),NSStringFromSelector(@selector(unload:))];
-  CGFloat positions[]={460,560,640};CGFloat widths[]={90,70,100};
-  for(unsigned n=0;n<3;++n){NSButton *b=[NSButton buttonWithTitle:titles[n] target:self action:NSSelectorFromString(actions[n])];b.frame=NSMakeRect(positions[n],82,widths[n],26);b.autoresizingMask=NSViewMinXMargin;b.identifier=@[@"browse",@"load",@"unload"][n];[self addSubview:b];}
-  _progress=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20,120,610,12)];_progress.minValue=0;_progress.maxValue=1;_progress.autoresizingMask=NSViewWidthSizable;_progress.hidden=YES;[self addSubview:_progress];
-  _cancel=[NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelLoad:)];_cancel.frame=NSMakeRect(640,114,100,26);_cancel.autoresizingMask=NSViewMinXMargin;_cancel.identifier=@"cancelLoad";_cancel.hidden=YES;[self addSubview:_cancel];
-  _status=label(@"No organ selected.",NSMakeRect(20,144,720,38));_status.lineBreakMode=NSLineBreakByWordWrapping;_status.maximumNumberOfLines=2;_status.identifier=@"status";[self addSubview:_status];
-  _displayMode=[NSSegmentedControl segmentedControlWithLabels:@[@"Controls",@"Console"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(displayChanged:)];
-  _displayMode.frame=NSMakeRect(20,190,200,26);_displayMode.selectedSegment=0;_displayMode.identifier=@"displayMode";[self addSubview:_displayMode];
-  _panelChoice=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(240,190,500,26) pullsDown:NO];
-  _panelChoice.autoresizingMask=NSViewWidthSizable;_panelChoice.target=self;_panelChoice.action=@selector(panelChanged:);_panelChoice.identifier=@"consolePanel";_panelChoice.hidden=YES;[self addSubview:_panelChoice];
-  _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,230,720,350)];_scroll.hasVerticalScroller=YES;_scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;_scroll.borderType=NSBezelBorder;
-  _document=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,700,410)];_document.autoresizingMask=NSViewWidthSizable;_scroll.documentView=_document;[self addSubview:_scroll];
+  [controller.view addSubview:_path];
+  [controller.view addSubview:label(@"Console panel",NSMakeRect(16,80,108,24))];
+  _panelChoice=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(128,76,496,26) pullsDown:NO];
+  _panelChoice.target=self;_panelChoice.action=@selector(panelChanged:);_panelChoice.identifier=@"consolePanel";
+  [controller.view addSubview:_panelChoice];
+  _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,114,640,446)];
+  _scroll.hasVerticalScroller=YES;_scroll.autohidesScrollers=YES;_scroll.borderType=NSNoBorder;
+  _document=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,640,446)];
+  _document.autoresizingMask=NSViewWidthSizable;_scroll.documentView=_document;[controller.view addSubview:_scroll];
+  _settingsPopover=[[NSPopover alloc] init];_settingsPopover.behavior=NSPopoverBehaviorTransient;
+  _settingsPopover.contentViewController=controller;_settingsPopover.contentSize=controller.view.frame.size;
   [self refresh];return self;
 }
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];[_timer invalidate];_timer=nil;
   if(self.window){__weak PetitOrgueEditorV1 *weakSelf=self;_timer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *){[weakSelf refresh];}];[NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];[self refresh];}
-  else {[_panel cancel:nil];_panel=nil;[_progress stopAnimation:nil];[self cancelLoad:nil];}
+  else {[_settingsPopover close];[_panel cancel:nil];_panel=nil;[_progress stopAnimation:nil];[self cancelLoad:nil];}
 }
 - (void)dealloc {[_timer invalidate];[_panel cancel:nil];}
 - (void)layout {
   [super layout];
-  [_console fitWidth:_scroll.contentSize.width];
+  const CGFloat width=self.bounds.size.width,height=self.bounds.size.height,footer=36;
+  const CGFloat consoleHeight=MAX(0,height-footer);
+  [_console fitInRect:NSMakeRect(0,0,width,consoleHeight)];
+  _empty.frame=NSMakeRect(16,MAX(0,(consoleHeight-60)/2),MAX(0,width-32),60);
+  _footer.frame=NSMakeRect(0,consoleHeight,width,footer);
+  _select.frame=NSMakeRect(6,6,58,24);_load.frame=NSMakeRect(66,6,46,24);_unload.frame=NSMakeRect(114,6,60,24);
+  _settings.frame=NSMakeRect(MAX(176,width-78),6,72,24);
+  const CGFloat end=MAX(180,width-88);
+  _cancel.frame=NSMakeRect(MAX(180,end-62),6,62,24);
+  const CGFloat statusEnd=_cancel.hidden ? end : MAX(180,end-68);
+  _status.frame=NSMakeRect(184,10,MAX(0,statusEnd-184),16);
+  _progress.frame=NSMakeRect(184,29,MAX(0,statusEnd-184),3);
 }
-- (void)displayChanged:(id)sender {
-  BOOL console=_displayMode.selectedSegment==1;
-  _panelChoice.hidden=!console;
-  _scroll.documentView=console ? _console : _document;
-  [_console fitWidth:_scroll.contentSize.width];
-  [_scroll.documentView scrollPoint:NSZeroPoint];
-  if(sender)[self refresh];
+- (void)showSettings:(id)sender {
+  if(_settingsPopover.shown){[_settingsPopover close];return;}
+  [self refresh];
+  [_settingsPopover showRelativeToRect:_settings.bounds ofView:_settings preferredEdge:NSMinYEdge];
 }
 - (void)panelChanged:(id)sender {
   NSArray *panels=_consoleMetadata[@"Panels"];
@@ -116,29 +149,39 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   uint64_t session=std::strtoull([_consoleMetadata[@"ControlSession"] UTF8String],nullptr,10);
   uint64_t generation=std::strtoull([_consoleMetadata[@"ConfiguredGeneration"] UTF8String],nullptr,10);
   __weak PetitOrgueEditorV1 *weakSelf=self;
+  [_console removeFromSuperview];
   _console=[[POConsoleView alloc] initWithPanel:panels[selected] action:^(unsigned kind,unsigned index,BOOL enabled){
     PetitOrgueEditorV1 *owner=weakSelf;if(!owner)return;
     UInt32 control=kind==1 ? api::switchControl : kind==2 ? api::stopControl : api::couplerControl;
     api::BoundControlEvent event{session,generation,0,control,kind==1 ? index+1 : index,UInt32(enabled)};
     [owner submit:event];
   }];
-  [self displayChanged:nil];
+  [self addSubview:_console positioned:NSWindowBelow relativeTo:_empty];
+  _empty.hidden=!_console.notice;_empty.stringValue=_console.notice ?: @"";
+  self.needsLayout=YES;
   if(sender)[self refresh];
 }
 - (void)browse:(id)sender {
   if(_panel || !self.window)return;
+  [_settingsPopover close];
   _panel=[NSOpenPanel openPanel];_panel.canChooseDirectories=NO;_panel.allowsMultipleSelection=NO;
   _panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"organ"] ?: UTTypeData];
   __weak PetitOrgueEditorV1 *weakSelf=self;
   [_panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
     PetitOrgueEditorV1 *view=weakSelf;if(!view)return;
     NSURL *url=view->_panel.URL;view->_panel=nil;
-    if(response==NSModalResponseOK && view.window && url)[view loadPath:url.path];
+    if(response==NSModalResponseOK && view.window && url){
+      [view selectPath:url.path];
+    }
   }];
+}
+- (void)selectPath:(NSString *)path {
+  _selectedPath=[path copy];_path.stringValue=path;_error=nil;[self refresh];
 }
 - (void)load:(id)sender {[self loadPath:_path.stringValue];}
 - (void)unload:(id)sender {[self loadPath:@""];}
 - (void)loadPath:(NSString *)path {
+  _selectedPath=nil;
   NSString *token=NSUUID.UUID.UUIDString;
   NSDictionary *request=@{@"Path":path,@"Token":token};CFDictionaryRef value=(__bridge CFDictionaryRef)request;
   const auto status=AudioUnitSetProperty(_unit,api::asyncOrganRequest,kAudioUnitScope_Global,0,&value,sizeof(value));
@@ -195,9 +238,12 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   [_panelChoice removeAllItems];
   for(NSDictionary *panel in metadata[@"Panels"])
     [_panelChoice.menu addItemWithTitle:panel[@"Name"] action:nil keyEquivalent:@""];
-  [_displayMode setEnabled:_panelChoice.numberOfItems>0 forSegment:1];
-  if(!_panelChoice.numberOfItems){_displayMode.selectedSegment=0;_console=nil;[self displayChanged:nil];}
-  else [self panelChanged:nil];
+  _panelChoice.enabled=_panelChoice.numberOfItems>0;
+  if(!_panelChoice.numberOfItems){
+    [_console removeFromSuperview];_console=nil;_empty.hidden=NO;
+    _empty.stringValue=[metadata[@"OrganPath"] length] ? @"No console artwork available. Open Settings for organ controls." : @"Select and load an organ to show its console.";
+  } else [self panelChanged:nil];
+  self.needsLayout=YES;
   CGFloat y=14,width=_scroll.contentSize.width-28;
   [_document addSubview:label(@"MIDI Routing",NSMakeRect(14,y,width,24),15)];
   y+=30;
@@ -297,13 +343,11 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   else [_progress stopAnimation:nil];
   NSDictionary *m=readDictionary(_unit,api::organMetadata);if(!m)return;
   NSString *identity=[NSString stringWithFormat:@"%@/%@/%@",m[@"ControlSession"],m[@"ConfiguredGeneration"],m[@"OrganPath"]];
-  if(![_identity isEqual:identity]){_identity=identity;[self rebuild:m];if(!_path.currentEditor && !loading)_path.stringValue=m[@"OrganPath"] ?: @"";}
+  if(![_identity isEqual:identity]){_identity=identity;[self rebuild:m];if(!_path.currentEditor && !loading && !_selectedPath)_path.stringValue=m[@"OrganPath"] ?: @"";}
   BOOL ready=[m[@"Loaded"] boolValue] && ![m[@"ConfiguredGeneration"] isEqual:@"0"] && [m[@"ConfiguredGeneration"] isEqual:m[@"InstalledGeneration"]];
-  _title.stringValue=[m[@"Name"] length] ? m[@"Name"] : @"Petit Orgue";
   _status.textColor=(!loading && _error) ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
-  _status.stringValue=loading ? (finalizing ? (ready ? @"Securing sample RAM… Finishing the organ switch." : @"Finishing organ switch… Play a note if the audio host is idle.") : @"Preparing organ… You can keep playing or cancel this load.") : (_error ?: (ready ? @"Ready · stop, switch and expression controls follow this organ." : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
-  if(_displayMode.selectedSegment==1 && ready && !loading && !_error)
-    _status.stringValue=_console.notice ?: @"Image console: switches, stops and couplers. Use Controls for expression and routing.";
+  _status.stringValue=loading ? (finalizing ? (ready ? @"Securing sample RAM… Finishing the organ switch." : @"Finishing organ switch… Play a note if the audio host is idle.") : @"Preparing organ… You can keep playing or cancel this load.") : (_error ?: (ready ? ([m[@"Name"] length] ? m[@"Name"] : @"Ready") : ([m[@"OrganPath"] length] ? @"Waiting for the audio host to initialize or adopt the organ…" : @"Select an .organ file to begin.")));
+  if(_console.notice && ready && !loading && !_error)_status.stringValue=_console.notice;
   if(ready && !loading && !_error && [m[@"SampleMemoryBytes"] unsignedLongLongValue]){
     const double gib=[m[@"SampleMemoryBytes"] doubleValue]/(1024.0*1024*1024);
     const BOOL resident=[m[@"ResidentSampleBytes"] unsignedLongLongValue]>=[m[@"SampleMemoryBytes"] unsignedLongLongValue];
@@ -313,7 +357,13 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
     _status.stringValue=[_status.stringValue stringByAppendingFormat:@" %@",memory];
     if(!resident && gib>=1)_status.textColor=NSColor.systemOrangeColor;
   }
-  _status.toolTip=_status.stringValue;
+  if(_selectedPath && !loading && !_error){
+    _status.stringValue=[NSString stringWithFormat:@"Selected: %@ — click Load.",_selectedPath.lastPathComponent];
+    _status.textColor=NSColor.secondaryLabelColor;
+  }
+  _status.toolTip=_selectedPath && !loading && !_error ? _selectedPath : _status.stringValue;
+  _load.toolTip=_path.stringValue.length ? _path.stringValue : @"Select an organ first";
+  self.needsLayout=YES;
   NSDictionary *state=readDictionary(_unit,kAudioUnitProperty_ClassInfo);NSDictionary *registration=state[@"data"][@"Registration"];
   NSDictionary *configuration=state[@"data"];
   for(POEditorRouting *popup in _routing){

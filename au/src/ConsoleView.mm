@@ -20,7 +20,7 @@
   self.accessibilityLabel=panel[@"Name"];
   for(NSDictionary *layer in panel[@"Layers"]){
     if([layer[@"OffMask"] length] || [layer[@"OnMask"] length]){
-      self.notice=@"This panel uses separate image masks. Use Controls for this organ.";
+      self.notice=@"This panel uses separate image masks. Open Settings for this organ.";
       [_layers removeAllObjects];break;
     }
     NSImage *off=[[NSImage alloc] initWithContentsOfFile:layer[@"OffImage"]];
@@ -28,21 +28,22 @@
     if(!off || !on || off.size.width<=0 || off.size.height<=0 ||
        off.size.width>16384 || off.size.height>16384 ||
        on.size.width!=off.size.width || on.size.height!=off.size.height){
-      self.notice=@"Could not load matching console images. Check the image files and use Controls.";
+      self.notice=@"Could not load matching console images. Check the image files and open Settings.";
       [_layers removeAllObjects];break;
     }
     if([layer[@"Tiled"] boolValue] || ([layer[@"Width"] doubleValue]>0 && [layer[@"Width"] doubleValue]!=off.size.width) ||
        ([layer[@"Height"] doubleValue]>0 && [layer[@"Height"] doubleValue]!=off.size.height)){
-      self.notice=@"This panel requires tiled images. Use Controls for this organ.";
+      self.notice=@"This panel requires tiled images. Open Settings for this organ.";
       [_layers removeAllObjects];break;
     }
     [_layers addObject:@{@"Layout":layer,@"Off":off,@"On":on}];
   }
   return self;
 }
-- (void)fitWidth:(CGFloat)width {
-  CGFloat scale=MAX(1,width)/MAX(1,_panelSize.width);
-  self.frame=NSMakeRect(0,0,width,_panelSize.height*scale);
+- (void)fitInRect:(NSRect)rect {
+  const CGFloat scale=MAX(0,MIN(rect.size.width/MAX(1,_panelSize.width),rect.size.height/MAX(1,_panelSize.height)));
+  const NSSize size=NSMakeSize(_panelSize.width*scale,_panelSize.height*scale);
+  self.frame=NSMakeRect(rect.origin.x+(rect.size.width-size.width)/2,rect.origin.y+(rect.size.height-size.height)/2,size.width,size.height);
   self.bounds=NSMakeRect(0,0,_panelSize.width,_panelSize.height);
 }
 - (NSString *)keyForKind:(unsigned)kind {

@@ -59,7 +59,7 @@ The current development component is ad-hoc signed. Developer ID signing, notari
 
 The final **Securing sample RAM** step finishes the organ switch and cannot be cancelled.
 
-The MIDI Routing section provides manual/pedal and expression destinations for each of MIDI channels 1–16. Choose a destination by name, or choose Disconnected. Expression routing maps CC11 to the selected enclosure, Master or windchest expression control.
+Open **Settings** in the bottom-right corner for MIDI routing and organ controls. The MIDI Routing section provides manual/pedal and expression destinations for each of MIDI channels 1–16. Choose a destination by name, or choose Disconnected. Expression routing maps CC11 to the selected enclosure, Master or windchest expression control.
 
 Selections take effect on the next audio block and save with the project. Changing a manual destination releases held notes on the previous manual, including notes played by other channels sharing that manual. The initial configuration sends channel 1 to manual 1 and expression index 0, with other channels disconnected.
 
@@ -83,17 +83,17 @@ A failed background load now shows the engine’s error description alongside th
 
 ## Stops, couplers, switches and expression
 
-The editor lists stops and couplers grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
+Settings lists stops and couplers grouped by manual, followed by exposed switches and expression controls. Use switches to change the available registration controls and expression sliders to adjust the corresponding enclosures or master expression. Controls derived from other controls are read-only.
 
 If a replacement organ fails to load or you cancel before it is published, the current organ stays available. Click **Unload** to release the selected organ.
 
 ## Console graphics
 
-After loading an organ, select **Console** and choose a panel from the menu. The plug-in reads panel backgrounds, button images and positions from the `.organ` file; keep the organ's image folders alongside its samples. Click a switch, stop or coupler to change it. Button images follow the engine's registration, including changes made in **Controls**, and use the same project saving and change notifications.
+The editor opens directly to the interactive Console, with no header, viewer border or scroll bars. The complete panel scales proportionally to fit the available width and height. A thin footer provides **Select**, **Load**, **Unload** and **Settings**. Select chooses an `.organ` file; Load prepares it. Open Settings to choose another console panel or adjust MIDI routing and organ controls. The plug-in reads panel backgrounds, button images and positions from the `.organ` file; keep the organ's image folders alongside its samples. Click a switch, stop or coupler to change it. Button images follow the engine's registration, including changes made in **Settings**, and use the same project saving and change notifications.
 
-This first version supports explicit numeric panel dimensions, positioned image controls, PNG transparency, and main or additional panels in the legacy and GUI-element formats. All four panels in the normal-resolution Friesach definition were checked. Panels scale to the editor width and scroll vertically. Derived controls display their state but cannot be clicked.
+This first version supports explicit numeric panel dimensions, positioned image controls, PNG transparency, and main or additional panels in the legacy and GUI-element formats. All four panels in the normal-resolution Friesach definition were checked. Panels always fit in full above the footer, with unused space centered around the artwork when the window has a different aspect ratio. Derived controls display their state but cannot be clicked.
 
-Console support is partial: generated GrandOrgue layouts, separate image masks, tiled artwork, text overlays, animated keyboards, pistons, combination systems and graphical expression controls are not implemented. Unsupported elements may be absent; a missing image or an unsupported mask/tile configuration shows a message. **Console** is disabled when no compatible panel is found. Use **Controls** for MIDI routing, expression and controls missing from the artwork. Panel selection is local to the editor and is not saved with the host project.
+Console support is partial: generated GrandOrgue layouts, separate image masks, tiled artwork, text overlays, animated keyboards, pistons, combination systems and graphical expression controls are not implemented. Unsupported elements may be absent; a missing image or an unsupported mask/tile configuration shows a message. A placeholder appears when no compatible panel is found. Use **Settings** for MIDI routing, expression and controls missing from the artwork. Panel selection is local to the editor and is not saved with the host project.
 
 ## Save and recall
 
