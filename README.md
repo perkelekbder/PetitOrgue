@@ -35,12 +35,21 @@ This is a development build. The interface includes native controls and an initi
 
 ### 1. Install the instrument
 
-1. Build `PetitOrgue.component` using the instructions below, or use a component supplied with a release.
+Download the ZIP or `.pkg` from [GitHub Releases](https://github.com/perkelekbder/PetitOrgue/releases). The v0.1.1 preview requires **Apple Silicon and macOS 27.3 or later**. Earlier macOS versions and Intel Macs are not supported by this binary.
+
+Quit Logic and other audio hosts before installing. Use one installation method:
+
+- **ZIP:** extract the archive and follow the user-folder steps below.
+- **PKG:** run the installer to install into `/Library/Audio/Plug-Ins/Components/` for all users. Administrator authorization is required. Remove an existing user-folder copy first so only one copy is installed.
+
+To install the ZIP manually:
+
+1. Extract `PetitOrgue.component`, or build it using the instructions below.
 2. In Finder, choose **Go → Go to Folder…** and enter `~/Library/Audio/Plug-Ins/Components/`.
 3. Create the `Components` folder if it does not exist, then copy `PetitOrgue.component` into it.
 4. Open or restart **Logic Pro** so it can discover the instrument.
 
-The current development component is ad-hoc signed. Developer ID signing, notarization, Intel support, and a minimum supported macOS version have not been qualified.
+The preview component is ad-hoc signed; its installer is unsigned, and neither is notarized. macOS may block downloaded software. Approve a download only if you trust the release. No organ sample sets are included. The release also provides SHA-256 checksums and the corresponding source, including bundled dependency sources and build recipes.
 
 ### 2. Add Petit Orgue to a track
 
@@ -53,7 +62,7 @@ The current development component is ad-hoc signed. Developer ID signing, notari
 
 1. Keep the organ's `.organ` file and its sample folders together in their original layout.
 2. Click **Select**, choose the `.organ` file, then click **Load**. You can also enter its path in Settings and click Load.
-3. Wait for the status to show **Ready**. Larger organs can take time to prepare; **Cancel** stops a pending load.
+3. Wait for preparation to finish and the organ name to appear in the footer. Larger organs can take time to prepare; **Cancel** stops a pending load.
 4. Enable the organ's relevant switches and adjust its expression controls.
 5. Play from your MIDI keyboard or add notes to the Logic track.
 
@@ -155,6 +164,16 @@ auval -v aumu PtOg PtOr -strict -oop
 ```
 
 Run these after copying the built component into your user Audio Unit folder and allowing macOS to discover it. To play the instrument, supply your own compatible GrandOrgue sample set.
+
+### Package a built component
+
+On macOS, create a portable ZIP and an all-users installer from a validated arm64 build:
+
+```sh
+python3 au/create_distribution.py build/au-release/PetitOrgue.component --output build/distribution
+```
+
+Use a fresh output folder. The script checks signatures, bundled library paths and architecture, and derives the minimum macOS version from the component and every bundled library. It produces an unsigned `.pkg`, a ZIP with installation instructions, and build metadata. It does not install or publish them. A public binary release must also include its corresponding source and the sources and build recipes for its bundled libraries; the release source archive includes those separately from GitHub's automatically generated repository archives.
 
 ## Share with friends
 
