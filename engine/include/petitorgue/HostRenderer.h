@@ -58,6 +58,7 @@ public:
   unsigned latencyFrames() const noexcept;
   std::uint64_t processedFrames() const noexcept;
   unsigned activeSamplers() const noexcept;
+  VoiceStatistics voiceStatistics() const noexcept; // Audio lane only.
   Registration registration() const; // Serialized caller; allocates.
   SampleMemoryInfo refreshSampleMemory(); // Control lane; may overlap process().
   InstrumentInfo instrumentInfo() const; // Prepared/control lane; allocates.

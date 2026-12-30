@@ -174,6 +174,9 @@ HostStatus InstrumentHost::reset(std::uint64_t expectedGeneration) noexcept {
   if (expectedGeneration && (!active_ || active_->generation!=expectedGeneration)) return HostStatus::StaleGeneration;
   return active_ ? active_->renderer.reset() : HostStatus::NotLoaded;
 }
+VoiceStatistics InstrumentHost::voiceStatistics() const noexcept {
+  return active_ ? active_->renderer.voiceStatistics() : VoiceStatistics{};
+}
 HostStatus InstrumentHost::process(float *left,float *right,unsigned frames,std::span<const HostEvent> events,
                                    std::uint64_t expectedGeneration) noexcept {
   const auto bufferStatus=detail::buffers(left,right,frames,format_.maxHostFrames,events);

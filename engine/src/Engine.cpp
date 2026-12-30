@@ -312,6 +312,9 @@ void Engine::render(float *left, float *right, std::size_t frames) {
   std::copy_n(i.scratch.data()+frames,frames,right);
 }
 unsigned Engine::activeSamplers() const { return requireLoaded().sound.GetUsedSamplerCount(); }
+VoiceStatistics Engine::voiceStatistics() const noexcept {
+  return impl_ ? VoiceStatistics{impl_->sound.GetUsedSamplerCount(),impl_->context.peakVoices,impl_->context.rejectedVoices} : VoiceStatistics{};
+}
 bool Engine::reset() noexcept {
   if (!impl_ || impl_->settings.mode==RenderMode::Reference) return false;
   auto &i=*impl_;

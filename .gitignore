@@ -5,3 +5,6 @@ __pycache__/
 *.component/
 *.dSYM/
 CMakeUserPresets.json
+
+# Local planning documents are not published.
+/DEVELOPMENT_STRATEGY.md

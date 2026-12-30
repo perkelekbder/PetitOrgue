@@ -70,6 +70,7 @@ public:
   HostStatus refreshSampleMemory(std::uint64_t generation,SampleMemoryInfo &);
   bool hasPending() const noexcept;
   unsigned latencyFrames() const noexcept;
+  VoiceStatistics voiceStatistics() const noexcept; // Audio lane, serialized with process().
   // Control lane only, serialized with collection/destruction. Coherent last
   // successful callback state; bounded retry may return SnapshotBusy.
   // StaleGeneration means a different slot is installed.

@@ -17,6 +17,9 @@ struct Context {
   // Recorded only while the loader grows this instance's immutable sample pool.
   const void *samplePool=nullptr;
   std::size_t samplePoolBytes=0;
+  // Exclusive engine lane only; sampled after rendering, never read by UI.
+  std::uint64_t rejectedVoices=0;
+  unsigned peakVoices=0;
 };
 class ResetScope {
   Context &context;

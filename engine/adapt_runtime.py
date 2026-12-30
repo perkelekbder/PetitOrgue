@@ -205,6 +205,18 @@ branch('sound/playing/GOSoundSamplerPool.cpp','void GOSoundSamplerPool::ReturnAl
     return;
   }''')
 
+# Count failed pool requests, including release/transition voices. These are
+# not necessarily dropped MIDI notes. No logging or cross-thread access here.
+edit('sound/playing/GOSoundSamplerPool.cpp','#include <assert.h>','#include <algorithm>\n#include <assert.h>')
+edit('sound/playing/GOSoundSamplerPool.cpp',
+     '  if (sampler)\n    memset((void *)sampler, 0, sizeof(GOSoundSampler));',
+     '''  if (auto *context=petitorgue::runtime::current()) {
+    if (!sampler) ++context->rejectedVoices;
+    else context->peakVoices=std::max(context->peakVoices,m_SamplerCount.load(std::memory_order_relaxed));
+  }
+  if (sampler)
+    memset((void *)sampler, 0, sizeof(GOSoundSampler));''')
+
 # Precise mode runs a one-frame graph. Keep legacy arithmetic and block
 # scheduling intact, while smoothing expression in sample units and applying
 # synthesized tremulant modulation separately so it is not low-pass filtered.

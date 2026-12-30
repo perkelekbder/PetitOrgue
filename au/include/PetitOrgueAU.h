@@ -5,7 +5,7 @@
 
 namespace petitorgue::au {
 inline constexpr AudioComponentDescription description{kAudioUnitType_MusicDevice,'PtOg','PtOr',kAudioComponentFlag_SandboxSafe,0};
-inline constexpr UInt32 version=0x00000101;
+inline constexpr UInt32 version=0x00000102;
 // Prototype properties, global scope / element zero. Path is a CFStringRef
 // containing an absolute ODF path; empty means unload. Get returns a retained
 // CFString. Set runs on the single control/loader lane and can read samples.
@@ -27,6 +27,9 @@ inline constexpr AudioUnitPropertyID asyncOrganRequest=64007;
 inline constexpr AudioUnitPropertyID asyncLoadStatus=64008; // Retained CFDictionary.
 inline constexpr AudioUnitPropertyID cancelAsyncLoad=64009; // Set CFStringRef Token.
 inline constexpr AudioUnitPropertyID boundMidiRouting=64010;
+// Pull-only, read-only retained CFDictionary. Control lane; no personal paths.
+// Diagnostics are observational, excluded from presets and save notifications.
+inline constexpr AudioUnitPropertyID playbackDiagnostics=64011;
 // Global control-thread setter, one channel per command, bound to an installed organ.
 struct BoundMidiRouting {
   std::uint64_t session,generation;

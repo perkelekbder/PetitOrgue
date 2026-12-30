@@ -5,6 +5,7 @@
 #include "Editor.h"
 #import "ConsoleView.h"
 #include "PetitOrgueAU.h"
+#include "DiagnosticReport.h"
 #include <cstdlib>
 namespace api=petitorgue::au;
 
@@ -100,7 +101,11 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
   // The main console is a direct child: no clip view, border or scrollers.
   NSViewController *controller=[[NSViewController alloc] init];
   controller.view=[[POEditorDocument alloc] initWithFrame:NSMakeRect(0,0,640,560)];
-  [controller.view addSubview:label(@"Settings",NSMakeRect(16,12,480,24),16)];
+  [controller.view addSubview:label(@"Settings",NSMakeRect(16,12,350,24),16)];
+  NSButton *diagnostics=[NSButton buttonWithTitle:@"Copy diagnostics" target:self action:@selector(copyDiagnostics:)];
+  diagnostics.frame=NSMakeRect(380,10,154,26);diagnostics.controlSize=NSControlSizeSmall;diagnostics.identifier=@"copyDiagnostics";
+  diagnostics.toolTip=@"Copy playback information and failure counters without personal file paths. Nothing is uploaded.";
+  [controller.view addSubview:diagnostics];
   NSButton *about=[NSButton buttonWithTitle:@"About…" target:self action:@selector(showAbout:)];
   about.frame=NSMakeRect(540,10,84,26);about.controlSize=NSControlSizeSmall;about.identifier=@"about";
   [controller.view addSubview:about];
@@ -149,6 +154,17 @@ static NSTextField *label(NSString *text,NSRect frame,CGFloat size=13){
 - (void)closeAbout:(id)sender {
   if(_about.sheetParent)[_about.sheetParent endSheet:_about];
   [_about orderOut:nil];_about=nil;
+}
+- (void)copyDiagnostics:(NSButton *)sender {
+  NSDictionary *snapshot=readDictionary(_unit,api::playbackDiagnostics);
+  BOOL copied=NO;
+  if(snapshot){
+    NSString *report=diagnosticReport(snapshot,[NSBundle bundleForClass:self.class]);
+    [NSPasteboard.generalPasteboard clearContents];copied=[NSPasteboard.generalPasteboard writeObjects:@[report]];
+  }
+  sender.title=copied ? @"Copied" : @"Copy failed";
+  __weak NSButton *button=sender;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{button.title=@"Copy diagnostics";});
 }
 - (void)showAbout:(id)sender {
   if(!self.window || _about.sheetParent)return;

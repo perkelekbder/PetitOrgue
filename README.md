@@ -8,8 +8,6 @@ Load a GrandOrgue `.organ` file, choose your registration, and play or record it
 
 If you find a bug or have a feature request, please [open a GitHub issue](https://github.com/perkelekbder/PetitOrgue/issues).
 
-For priorities, planned milestones and the next incremental tasks, see the [development strategy](DEVELOPMENT_STRATEGY.md).
-
 If you'd like to support me, check out my melodic metal band, IGNEA. If that's your kind of music, consider [becoming a patron](https://www.patreon.com/cw/helleignea)—you'll also get access to more than five years of backstage content.
 
 Remember, I'm only a cuck coder: I sit in a chair and watch my laptop write code.
@@ -91,6 +89,16 @@ The bundled GrandOrgue demo is the reference instrument used for the recorded te
 A failed background load now shows the engine’s error description alongside the Audio Unit error number. Hover over the status message to read the full description. The previous organ stays available after a failed replacement.
 
 `Operation not permitted` means macOS denied the host access to the selected location. Entering a path does not grant file access. If a sample set in Downloads remains inaccessible, copy it with its sample folders into a location Logic can already read, then select the `.organ` file there. A Documents-folder copy of Friesach was used to investigate this case. Sample folders are not copied into Logic projects automatically.
+
+## Playback diagnostics (0.1.2 development builds)
+
+Open **Settings → Copy diagnostics** to copy a report for troubleshooting. It includes the plug-in version, host process, Mac model and RAM, sample rate, host maximum frames per slice, actually observed render sizes, sample-pool residency, voice-pool use and failure counters. A host's maximum slice size is a limit and may differ from the device buffer setting. The host process may be an Audio Unit bridge rather than Logic itself.
+
+Personal file paths, console image paths and raw file-access errors are omitted. The action writes only to the clipboard; nothing is uploaded or added to project state. Review the report before sharing it.
+
+Instance counters start again on Audio Unit initialization, and survive a normal transport reset. Voice peaks and allocation rejections belong to the prepared organ and are shown only when its rendering generation matches the current selection. Queue rejections include capacity and contention; voice allocation rejections can involve release/transition voices and do not directly count missing MIDI notes. Render failures include invalid host requests. Reading diagnostics does not consume the standard last-render-error property.
+
+This first report does not measure callback execution time, CPU usage, output peaks or host dropouts. Copy a report before and after a repeatable test, and record the organ registration, Logic device buffer and whether the Console was open. These distinctions help separate missing input, voice pressure and sample paging from an actual processing deadline problem.
 
 ## Stops, couplers, switches and expression
 

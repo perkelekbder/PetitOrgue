@@ -4,6 +4,7 @@
 #include "BufferRanges.h"
 #include "PresetState.h"
 #include "OrganMetadata.h"
+#include "PlaybackDiagnostics.h"
 #include "Editor.h"
 #include "PropertyListeners.h"
 #include "RenderNotifications.h"
@@ -92,6 +93,7 @@ struct Unit {
   unsigned pendingCount=0;
   std::atomic<bool> initialized{false};
   std::atomic<OSStatus> lastError{noErr};
+  api::PlaybackDiagnostics diagnostics;
   std::atomic<std::uint64_t> epoch{1};
   bool cached=false,silent=true;
   Float64 lastTime=0;UInt32 lastFrames=0;
@@ -255,7 +257,9 @@ struct Unit {
   OSStatus enqueue(HostEvent e) noexcept {
     if(!initialized.load(std::memory_order_acquire))return kAudioUnitErr_Uninitialized;
     if(e.frameOffset>=maxFrames)return kAudioUnitErr_InvalidPropertyValue;
-    return queue.push({e,0,epoch.load(std::memory_order_acquire)}) ? OSStatus(noErr) : OSStatus(kAudioUnitErr_CannotDoInCurrentContext);
+    if(queue.push({e,0,epoch.load(std::memory_order_acquire)}))return noErr;
+    diagnostics.enqueueRejected.fetch_add(1,std::memory_order_relaxed);
+    return kAudioUnitErr_CannotDoInCurrentContext;
   }
 };
 struct PlugIn {AudioComponentPlugInInterface interface;Unit *unit;};
@@ -292,7 +296,7 @@ OSStatus initialize(void *self) noexcept {
     u.registration=std::move(registration);u.configuredGeneration=generation;
     u.metadata=std::move(metadata);u.retainTailEstimate();u.residencyGeneration=u.metadata && u.metadata->residentSampleBytes<u.metadata->sampleMemoryBytes ? generation : 0;
     u.controlSession=session;
-    u.epoch.store(1);u.cached=false;u.lastError.store(noErr);
+    u.epoch.store(1);u.cached=false;u.lastError.store(noErr);u.diagnostics.resetOffline();
     u.initialized.store(true,std::memory_order_release);
     if(deferred) {
       // Start silent; accept the selected path only when preparation succeeds.
@@ -344,6 +348,7 @@ OSStatus propertyInfo(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Aud
     case api::collectRetired:bytes=sizeof(UInt32);write=true;break;
     case api::switchEvent:bytes=sizeof(api::SwitchEvent);write=true;break;
     case api::organMetadata:bytes=sizeof(CFDictionaryRef);break;
+    case api::playbackDiagnostics:bytes=sizeof(CFDictionaryRef);break;
     case api::boundMidiRouting:bytes=sizeof(api::BoundMidiRouting);write=true;break;
     case api::boundControlEvent:bytes=sizeof(api::BoundControlEvent);write=true;break;
     case api::asyncOrganRequest:bytes=sizeof(CFDictionaryRef);write=true;break;
@@ -366,8 +371,62 @@ OSStatus getProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     auto &u=unit(self);
     std::unique_lock configuration(u.configurationMutex,std::defer_lock);
     if(id==kAudioUnitProperty_ClassInfo || id==kAudioUnitProperty_ClassInfoFromDocument || id==api::organPath ||
-       id==api::midiRouting || id==api::organMetadata || id==api::installedGeneration || id==api::asyncLoadStatus || id==kAudioUnitProperty_TailTime || id==kAudioUnitProperty_PresentPreset || id==kAudioUnitProperty_StreamFormat || id==kAudioUnitProperty_SampleRate || id==kAudioUnitProperty_MaximumFramesPerSlice)configuration.lock();
+       id==api::midiRouting || id==api::organMetadata || id==api::playbackDiagnostics || id==api::installedGeneration || id==api::asyncLoadStatus || id==kAudioUnitProperty_TailTime || id==kAudioUnitProperty_PresentPreset || id==kAudioUnitProperty_StreamFormat || id==kAudioUnitProperty_SampleRate || id==kAudioUnitProperty_MaximumFramesPerSlice)configuration.lock();
     switch(id) {
+    case api::playbackDiagnostics: {
+      auto snapshot=u.diagnostics.snapshot();auto d=snapshot.get();
+      const auto installed=u.host ? u.host->installedGeneration() : 0;
+      auto safeLabel=[](std::string value){
+        std::replace(value.begin(),value.end(),'\\','/');
+        return std::filesystem::path(value).filename().string();
+      };
+      api::metadata::boolean(d,CFSTR("Initialized"),u.initialized.load());
+      api::metadata::text(d,CFSTR("ControlSession"),std::to_string(u.controlSession));
+      api::metadata::text(d,CFSTR("ConfiguredGeneration"),std::to_string(u.configuredGeneration));
+      api::metadata::text(d,CFSTR("InstalledGeneration"),std::to_string(installed));
+      api::metadata::text(d,CFSTR("OrganName"),u.metadata ? safeLabel(u.metadata->name) : "");
+      api::metadata::text(d,CFSTR("OrganDefinition"),safeLabel(u.path));
+      api::metadata::boolean(d,CFSTR("OrganPrepared"),bool(u.metadata));
+      api::metadata::boolean(d,CFSTR("Loading"),u.loadJob && (u.loadJob->phase==Unit::LoadPhase::Queued || u.loadJob->phase==Unit::LoadPhase::Preparing || u.loadJob->phase==Unit::LoadPhase::Finalizing));
+      api::metadata::boolean(d,CFSTR("OfflineRender"),u.offlineRender.load(std::memory_order_relaxed));
+      api::state::number(d,CFSTR("SampleRate"),std::int64_t(u.format.mSampleRate));
+      api::state::number(d,CFSTR("MaximumFramesPerSlice"),u.maxFrames);
+      api::state::number(d,CFSTR("LatencyFrames"),api::engineBlockFrames);
+      api::state::number(d,CFSTR("VoiceLimit"),api::voiceLimit);
+      api::state::number(d,CFSTR("EventCapacity"),api::eventCapacity);
+      api::state::Owned<CFArrayRef> manuals(api::state::channels(u.routing.manual)),enclosures(api::state::channels(u.routing.enclosure));
+      CFDictionarySetValue(d,CFSTR("ManualForChannel"),manuals.get());
+      CFDictionarySetValue(d,CFSTR("EnclosureForChannel"),enclosures.get());
+      api::state::number(d,CFSTR("SampleMemoryBytes"),u.metadata ? u.metadata->sampleMemoryBytes : 0);
+      api::state::number(d,CFSTR("ResidentSampleBytes"),u.metadata ? u.metadata->residentSampleBytes : 0);
+      api::metadata::text(d,CFSTR("SampleMemoryStatus"),u.metadata ? u.metadata->sampleMemoryStatus : "No prepared organ");
+      const bool registration=u.metadata && u.configuredGeneration==installed && u.captureRegistration()==HostStatus::Ok && bool(u.registration);
+      api::metadata::boolean(d,CFSTR("RegistrationAvailable"),registration);
+      if(registration){
+        auto enabled=[](const auto &values){return std::count_if(values.begin(),values.end(),[](auto value){return value!=0;});};
+        auto indices=[](const auto &values,unsigned first){
+          std::string result;
+          for(unsigned n=0;n<values.size();++n)if(values[n]){
+            if(!result.empty())result+=",";result+=std::to_string(n+first);
+          }
+          return result.empty() ? std::string("none") : result;
+        };
+        api::state::number(d,CFSTR("EnabledStops"),enabled(u.registration->stops));
+        api::state::number(d,CFSTR("EnabledCouplers"),enabled(u.registration->couplers));
+        api::state::number(d,CFSTR("EnabledSwitches"),enabled(u.registration->switches));
+        api::metadata::text(d,CFSTR("EnabledStopIndices"),indices(u.registration->stops,0));
+        api::metadata::text(d,CFSTR("EnabledCouplerIndices"),indices(u.registration->couplers,0));
+        api::metadata::text(d,CFSTR("EnabledSwitchNumbers"),indices(u.registration->switches,1));
+        std::string expression;
+        for(unsigned n=0;n<u.registration->expression.size();++n){
+          if(!expression.empty())expression+=",";
+          expression+=std::to_string(n)+":"+std::to_string(u.registration->expression[n]);
+        }
+        api::metadata::text(d,CFSTR("ExpressionValues"),expression);
+      }
+      auto result=static_cast<CFDictionaryRef>(CFPropertyListCreateDeepCopy(nullptr,d,kCFPropertyListImmutable));
+      if(!result)throw std::bad_alloc();return put(data,size,result);
+    }
     case kAudioUnitProperty_PresentPreset: {
       auto name=CFStringCreateWithCString(nullptr,u.presetName.c_str(),kCFStringEncodingUTF8);if(!name)throw std::bad_alloc();
       return put(data,size,AUPreset{-1,name});
@@ -589,6 +648,7 @@ OSStatus renderCore(void *self,AudioUnitRenderActionFlags *flags,const AudioTime
     });
     unsigned count=0;while(count<u.pendingCount && u.pending[count].event.frameOffset<frames){u.due[count]=u.pending[count].event;++count;}
     const auto status=u.host->process(internal[0],internal[1],frames,{u.due.data(),count});
+    u.diagnostics.rendered(frames,u.host->installedGeneration(),u.host->voiceStatistics());
     if(status!=HostStatus::Ok && status!=HostStatus::NotLoaded) {
       std::fill_n(internal[0],frames,0);std::fill_n(internal[1],frames,0);u.clearEvents();
       result=fail(status==HostStatus::Faulted ? kAudioUnitErr_CannotDoInCurrentContext : kAudioUnitErr_InvalidPropertyValue);
@@ -609,12 +669,15 @@ OSStatus renderCore(void *self,AudioUnitRenderActionFlags *flags,const AudioTime
 OSStatus render(void *self,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *time,
                 UInt32 bus,UInt32 frames,AudioBufferList *data) noexcept {
   auto &u=unit(self);
-  if(api::RenderNotifications::Frame::contains(u.renderNotifications))return kAudioUnitErr_CannotDoInCurrentContext;
+  if(api::RenderNotifications::Frame::contains(u.renderNotifications)){
+    u.diagnostics.failed(kAudioUnitErr_CannotDoInCurrentContext);return kAudioUnitErr_CannotDoInCurrentContext;
+  }
   api::RenderNotifications::Frame notifiers(u.renderNotifications);
   AudioUnitRenderActionFlags local=flags ? *flags : 0;
   constexpr auto stages=kAudioUnitRenderAction_PreRender|kAudioUnitRenderAction_PostRender|kAudioUnitRenderAction_PostRenderError;
   local&=~stages;
   const auto result=renderCore(self,&local,time,bus,frames,data,notifiers);
+  if(result)u.diagnostics.failed(result);
   if(flags)*flags=local;
   // Early argument errors have no pre callback. Post callbacks receive the
   // error flag and must not inspect the invalid audio buffers on that path.

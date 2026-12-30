@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -10,6 +11,10 @@
 #include "LoadControl.h"
 
 namespace petitorgue {
+struct VoiceStatistics {
+  unsigned active=0,peak=0;
+  std::uint64_t rejected=0;
+};
 enum class RenderMode { SingleOwner, Reference, SampleAccurate };
 struct RenderSettings {
   unsigned sampleRate = 48000;
@@ -66,6 +71,7 @@ public:
   // Bad buffers/frame counts throw before touching the engine or output.
   void render(float *left, float *right, std::size_t frames);
   unsigned activeSamplers() const;
+  VoiceStatistics voiceStatistics() const noexcept; // Serialized engine/audio lane.
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
