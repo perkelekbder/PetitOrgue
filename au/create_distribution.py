@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 from xml.sax.saxutils import escape
+from macos_compatibility import inspect_bundle, require_compatible
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -42,26 +43,11 @@ def main():
         raise RuntimeError('Expected a three-part release version')
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle)
     binary = bundle / 'Contents/MacOS/PetitOrgue'
-    libraries = sorted((bundle / 'Contents/Frameworks').glob('*.dylib'))
-    minimum_versions = []
-    for executable in [binary, *libraries]:
-        if output('/usr/bin/lipo', '-archs', executable) != 'arm64':
-            raise RuntimeError(f'Expected an arm64-only binary: {executable}')
-        build = output('/usr/bin/xcrun', 'vtool', '-show-build', executable)
-        match = re.search(r'\bminos\s+([\d.]+)', build)
-        if not match:
-            raise RuntimeError(f'Missing deployment version: {executable}')
-        minimum_versions.append(match[1])
-        for line in output('/usr/bin/otool', '-L', executable).splitlines()[1:]:
-            link = line.strip().split(' (', 1)[0]
-            if link.startswith(('/System/Library/', '/usr/lib/')):
-                continue
-            if not link.startswith('@loader_path/'):
-                raise RuntimeError(f'External runtime dependency: {link}')
-            resolved = (executable.parent / link.removeprefix('@loader_path/')).resolve()
-            if not resolved.is_relative_to(bundle) or not resolved.is_file():
-                raise RuntimeError(f'Unresolved bundled dependency: {link}')
-    minimum = max(minimum_versions, key=lambda value: tuple(map(int, value.split('.'))))
+    compatibility = inspect_bundle(bundle)
+    require_compatible(compatibility)
+    if compatibility['architectures'] != ['arm64']:
+        raise RuntimeError('Distribution currently requires an arm64-only component')
+    minimum = compatibility['minimum_macos']
     destination.mkdir(parents=True, exist_ok=True)
     stem = f'PetitOrgue-{version}-macOS-arm64'
     archive, installer = destination / f'{stem}.zip', destination / f'{stem}.pkg'
@@ -148,6 +134,7 @@ This does not remove your organs or Logic projects.
         'component_signing': 'ad-hoc', 'installer_signing': 'unsigned', 'notarized': False,
         'binary_sha256': sha256(binary),
         'dependencies': json.loads((bundle / 'Contents/Resources/BundledDependencies.json').read_text()),
+        'compatibility': compatibility,
         'artifacts': {path.name: sha256(path) for path in [archive, installer]},
     }, indent=2) + '\n')
     print(f'Created {archive.name} and {installer.name}; minimum macOS {minimum}')

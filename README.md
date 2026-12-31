@@ -142,7 +142,7 @@ Logic's **Include Audio Tail** option can still end an export before the organ's
 
 ## Build and run
 
-Building currently requires an Apple Silicon Mac, Apple's command-line development tools, CMake 3.24 or newer, Python 3, and the Homebrew development packages used by the engine:
+Building currently requires an Apple Silicon Mac, Apple's command-line development tools, CMake 3.24 or newer, Python 3.9 or newer, and the Homebrew development packages used by the engine:
 
 ```sh
 brew install cmake pkgconf wxwidgets wavpack fftw yaml-cpp
@@ -165,6 +165,21 @@ cmake --build build/au-release --target PetitOrgueAU --parallel 6
 ```
 
 The resulting instrument is `build/au-release/PetitOrgue.component`. Its required third-party runtime libraries and license notices are bundled automatically. Follow the installation steps above to use it in Logic.
+
+### macOS deployment compatibility
+
+The bundler checks the component and its complete non-system library closure before copying or signing libraries. Every required architecture must be present, and a library cannot require a later macOS version than the component advertises. A successful bundle includes `Contents/Resources/MacOSCompatibility.json` with the inspected requirements. Distribution packaging repeats the check independently and records the result in its build metadata.
+
+Inspect a completed bundle, or check it against a candidate deployment target:
+
+```sh
+python3 au/macos_compatibility.py build/au-release/PetitOrgue.component
+python3 au/macos_compatibility.py build/au-release/PetitOrgue.component --deployment-target 14.0
+```
+
+The second command is a feasibility check and exits with an error when the binaries require a newer OS. It does not change them. To try compiling for an older target, use a separate build directory and set `-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0` when configuring CMake. All bundled libraries must also be rebuilt for that target; changing only the plug-in's compiler flag or editing Mach-O metadata cannot establish compatibility. The current Homebrew libraries require macOS 27.0, so they cannot be used in a macOS 14 build.
+
+These static checks establish declared deployment requirements, not runtime support. An older-macOS build still needs installation, playback, editor and recall testing on that OS before support is advertised.
 
 The repository contains production sources and build files. To check an installed component with Apple's Audio Unit validator:
 
