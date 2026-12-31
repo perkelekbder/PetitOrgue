@@ -181,6 +181,28 @@ The second command is a feasibility check and exits with an error when the binar
 
 These static checks establish declared deployment requirements, not runtime support. An older-macOS build still needs installation, playback, editor and recall testing on that OS before support is advertised.
 
+### Build isolated dependencies for macOS 14
+
+For an Apple Silicon compatibility candidate, build the pinned dependency sources rather than linking to Homebrew's runtime libraries. This path needs Apple's command-line development tools, CMake and pkgconf; Homebrew can supply those build tools. Python 3.9 or newer is required. The source versions, checksums, wxWidgets patch and configure options are recorded in [au/dependencies.json](au/dependencies.json).
+
+```sh
+python3 au/build_dependencies.py --work-dir /private/tmp/petitorgue-deps14
+cmake -S au -B build/au-macos14 -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DPETITORGUE_DEPENDENCY_PREFIX=/private/tmp/petitorgue-deps14/prefix \
+  -DCMAKE_C_FLAGS=-Werror=unguarded-availability-new \
+  -DCMAKE_CXX_FLAGS=-Werror=unguarded-availability-new \
+  -DCMAKE_OBJCXX_FLAGS=-Werror=unguarded-availability-new
+cmake --build build/au-macos14 --target PetitOrgueAU --parallel 6
+python3 au/macos_compatibility.py build/au-macos14/PetitOrgue.component --deployment-target 14.0
+```
+
+The dependency work directory must have no whitespace. Sources, per-library build logs, installed headers and libraries stay there. Use `--source-cache /path/to/archives` to reuse downloads; every archive and patch is still checked. A matching interrupted build can resume, while a changed recipe or compiler requires a fresh work directory. Keep the completed prefix when rebuilding the plug-in; `/private/tmp` may be cleaned by the OS, so choose a persistent directory for longer-term use.
+
+The builder uses an Apple M1 CPU baseline, targets macOS 14, checks each installed shared library, and writes a source and binary receipt. wxWidgets uses a release build with its Cocoa header configuration because the extracted engine needs its geometry types; the Audio Unit links only wxBase. zlib comes from Apple's SDK and system runtime. CMake restricts dependency discovery to the selected prefix, and bundling checks the receipt and library hashes and rejects external runtime dependencies. The finished component includes dependency provenance and license notices and runs independently of the build prefix.
+
+This produces a macOS 14 deployment candidate. It does not install it, replace a working Logic component, or establish macOS 14 runtime qualification. The public v0.1.1 preview retains its published macOS 27.3 requirement.
+
 The repository contains production sources and build files. To check an installed component with Apple's Audio Unit validator:
 
 ```sh

@@ -1,0 +1,136 @@
+{
+  "format_version": 1,
+  "architecture": "arm64",
+  "cpu_baseline": "apple-m1",
+  "deployment_target": "14.0",
+  "dependencies": [
+    {
+      "name": "pcre2",
+      "version": "10.49",
+      "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2",
+      "archive": "pcre2-10.49.tar.bz2",
+      "sha256": "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384",
+      "build_system": "cmake",
+      "options": [
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DBUILD_STATIC_LIBS=OFF",
+        "-DPCRE2_BUILD_PCRE2_8=OFF",
+        "-DPCRE2_BUILD_PCRE2_16=OFF",
+        "-DPCRE2_BUILD_PCRE2_32=ON",
+        "-DPCRE2_BUILD_PCRE2GREP=OFF",
+        "-DPCRE2_BUILD_TESTS=OFF",
+        "-DPCRE2_SUPPORT_JIT=ON"
+      ],
+      "licenses": [
+        "COPYING",
+        "LICENCE.md",
+        "AUTHORS.md"
+      ]
+    },
+    {
+      "name": "wavpack",
+      "version": "5.9.0",
+      "url": "https://github.com/dbry/WavPack/releases/download/5.9.0/wavpack-5.9.0.tar.xz",
+      "archive": "wavpack-5.9.0.tar.xz",
+      "sha256": "b5291bc4e6d69ebbd3da3800c5bf4a70f19bb92679b23e09b3b612c1e648d1ff",
+      "build_system": "configure",
+      "options": [
+        "--enable-shared",
+        "--disable-static",
+        "--disable-asm",
+        "--disable-dependency-tracking"
+      ],
+      "licenses": [
+        "COPYING",
+        "AUTHORS"
+      ]
+    },
+    {
+      "name": "fftw",
+      "version": "3.3.11",
+      "url": "https://fftw.org/fftw-3.3.11.tar.gz",
+      "archive": "fftw-3.3.11.tar.gz",
+      "sha256": "5630c24cdeb33b131612f7eb4b1a9934234754f9f388ff8617458d0be6f239a1",
+      "build_system": "configure",
+      "options": [
+        "--enable-single",
+        "--enable-shared",
+        "--disable-static",
+        "--enable-threads",
+        "--disable-mpi",
+        "--disable-openmp",
+        "--enable-neon",
+        "--enable-armv8-cntvct-el0"
+      ],
+      "licenses": [
+        "COPYING",
+        "AUTHORS"
+      ]
+    },
+    {
+      "name": "yaml-cpp",
+      "version": "0.9.0",
+      "url": "https://github.com/jbeder/yaml-cpp/archive/refs/tags/yaml-cpp-0.9.0.tar.gz",
+      "archive": "yaml-cpp-0.9.0.tar.gz",
+      "sha256": "25cb043240f828a8c51beb830569634bc7ac603978e0f69d6b63558dadefd49a",
+      "build_system": "cmake",
+      "options": [
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DYAML_BUILD_SHARED_LIBS=ON",
+        "-DYAML_CPP_BUILD_TESTS=OFF",
+        "-DYAML_CPP_BUILD_TOOLS=OFF",
+        "-DYAML_CPP_FORMAT_SOURCE=OFF"
+      ],
+      "licenses": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "wxwidgets",
+      "version": "3.3.4",
+      "url": "https://github.com/wxWidgets/wxWidgets/releases/download/v3.3.4/wxWidgets-3.3.4.tar.bz2",
+      "archive": "wxWidgets-3.3.4.tar.bz2",
+      "sha256": "815c16cafa4fcbfcf25c5c0a3418309c62257b8a3b6f91d85a1367a134f98c98",
+      "build_system": "configure",
+      "options": [
+        "--enable-shared",
+        "--disable-tests",
+        "--disable-precomp-headers",
+        "--with-regex=sys",
+        "--with-expat=no",
+        "--with-libiconv=sys",
+        "--with-macosx-version-min={target}",
+        "--with-osx_cocoa",
+        "--with-libpng=builtin",
+        "--with-libjpeg=builtin",
+        "--with-libtiff=no",
+        "--with-libwebp=no",
+        "--with-zlib=sys",
+        "--disable-svg",
+        "--disable-webview",
+        "--disable-mediactrl",
+        "--disable-stc",
+        "--disable-ribbon",
+        "--disable-richtext",
+        "--disable-propgrid",
+        "--disable-aui",
+        "--disable-debugreport",
+        "--disable-debug"
+      ],
+      "licenses": [
+        "docs/licence.txt",
+        "docs/licendoc.txt",
+        "docs/gpl.txt",
+        "docs/lgpl.txt",
+        "docs/preamble.txt"
+      ],
+      "patches": [
+        {
+          "file": "wxwidgets-056bf319.patch",
+          "url": "https://github.com/wxWidgets/wxWidgets/commit/056bf3193a97d470d560b782b9f184017aa0593a.patch?full_index=1",
+          "sha256": "467164bda254b801723fbf131f250b596a1fbced1336abb5f613598559397f4b"
+        }
+      ]
+    }
+  ]
+}
