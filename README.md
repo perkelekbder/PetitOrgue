@@ -37,6 +37,16 @@ This is a development build. The interface includes native controls and an initi
 
 Download the ZIP or `.pkg` from [GitHub Releases](https://github.com/perkelekbder/PetitOrgue/releases). The v0.1.1 preview requires **Apple Silicon and macOS 27.3 or later**. Earlier macOS versions and Intel Macs are not supported by this binary.
 
+The current development build has broader, provisional compatibility:
+
+| Platform | Support status |
+| --- | --- |
+| Apple Silicon, macOS 27 | Verified on macOS 27.3 with Logic playback and native host/editor checks. Other 27.x versions have not been independently tested. |
+| Apple Silicon, macOS 14–26 | Experimental, unverified support. The AU and its bundled libraries build for macOS 14.0, but execution on these systems has not been tested. |
+| Intel Macs | Unsupported. |
+
+Older-macOS testing is deferred and does not block experimental previews. This policy applies to builds made with the isolated dependencies described below; it does not lower the requirements of the existing v0.1.1 download.
+
 Quit Logic and other audio hosts before installing. Use one installation method:
 
 - **ZIP:** extract the archive and follow the user-folder steps below.
@@ -179,7 +189,7 @@ python3 au/macos_compatibility.py build/au-release/PetitOrgue.component --deploy
 
 The second command is a feasibility check and exits with an error when the binaries require a newer OS. It does not change them. To try compiling for an older target, use a separate build directory and set `-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0` when configuring CMake. All bundled libraries must also be rebuilt for that target; changing only the plug-in's compiler flag or editing Mach-O metadata cannot establish compatibility. The current Homebrew libraries require macOS 27.0, so they cannot be used in a macOS 14 build.
 
-These static checks establish declared deployment requirements, not runtime support. An older-macOS build still needs installation, playback, editor and recall testing on that OS before support is advertised.
+These static checks establish declared deployment requirements, not runtime verification. Support on macOS 14–26 is experimental and unverified until installation, playback, editor and recall checks can be performed on those systems.
 
 ### Build isolated dependencies for macOS 14
 
@@ -201,7 +211,7 @@ The dependency work directory must have no whitespace. Sources, per-library buil
 
 The builder uses an Apple M1 CPU baseline, targets macOS 14, checks each installed shared library, and writes a source and binary receipt. wxWidgets uses a release build with its Cocoa header configuration because the extracted engine needs its geometry types; the Audio Unit links only wxBase. zlib comes from Apple's SDK and system runtime. CMake restricts dependency discovery to the selected prefix, and bundling checks the receipt and library hashes and rejects external runtime dependencies. The finished component includes dependency provenance and license notices and runs independently of the build prefix.
 
-This produces a macOS 14 deployment candidate. It does not install it, replace a working Logic component, or establish macOS 14 runtime qualification. The public v0.1.1 preview retains its published macOS 27.3 requirement.
+This produces a build with experimental, unverified macOS 14–26 support; runtime checks have passed on macOS 27.3. It does not install the component or replace a working Logic installation. The public v0.1.1 preview retains its published macOS 27.3 requirement.
 
 The repository contains production sources and build files. To check an installed component with Apple's Audio Unit validator:
 
