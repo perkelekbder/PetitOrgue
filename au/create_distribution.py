@@ -35,6 +35,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--support-notes', type=Path, help='Recorded compatibility qualifications to include in both packages')
     args = parser.parse_args()
     bundle, destination = args.bundle.resolve(), args.output.resolve()
     info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
@@ -48,6 +49,8 @@ def main():
     if compatibility['architectures'] != ['arm64']:
         raise RuntimeError('Distribution currently requires an arm64-only component')
     minimum = compatibility['minimum_macos']
+    support_notes = (args.support_notes.read_text().strip() if args.support_notes else
+                     'The minimum OS is a deployment requirement, not a runtime verification result.')
     destination.mkdir(parents=True, exist_ok=True)
     stem = f'PetitOrgue-{version}-macOS-arm64'
     archive, installer = destination / f'{stem}.zip', destination / f'{stem}.pkg'
@@ -57,6 +60,8 @@ def main():
     instructions = f'''Petit Orgue {version} — preview
 
 Requires Apple Silicon (arm64) and macOS {minimum} or later. AUv2 stereo instrument.
+{support_notes}
+
 The component is ad-hoc signed. The installer is unsigned. Neither is notarized.
 macOS may block downloaded software; approve it only if you trust this release.
 
@@ -135,6 +140,7 @@ This does not remove your organs or Logic projects.
         'binary_sha256': sha256(binary),
         'dependencies': json.loads((bundle / 'Contents/Resources/BundledDependencies.json').read_text()),
         'compatibility': compatibility,
+        'support_notes': support_notes,
         'artifacts': {path.name: sha256(path) for path in [archive, installer]},
     }, indent=2) + '\n')
     print(f'Created {archive.name} and {installer.name}; minimum macOS {minimum}')

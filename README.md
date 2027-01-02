@@ -232,6 +232,26 @@ python3 au/create_distribution.py build/au-release/PetitOrgue.component --output
 
 Use a fresh output folder. The script checks signatures, bundled library paths and architecture, and derives the minimum macOS version from the component and every bundled library. It produces an unsigned `.pkg`, a ZIP with installation instructions, and build metadata. It does not install or publish them. A public binary release must also include its corresponding source and the sources and build recipes for its bundled libraries; the release source archive includes those separately from GitHub's automatically generated repository archives.
 
+### Assemble a complete preview release
+
+Use the isolated dependency build for complete release assembly. Commit intended product changes, rebuild the component, then run:
+
+```sh
+python3 au/assemble_release.py build/au-macos14/PetitOrgue.component \
+  --source-cache /private/tmp/petitorgue-deps14/downloads \
+  --verified-macos 27.3 --output build/release-candidate
+```
+
+`--verified-macos` records the runtime-tested OS declared by the operator; this command does not run Logic or playback tests. Use the actual tested version. Both installation packages and release notes distinguish that baseline from experimental, unverified older-macOS support. Existing downloads retain their own requirements.
+
+The command creates a ZIP, unsigned PKG, corresponding-source `.tar.gz`, build metadata, `RELEASE.md` and `SHA256SUMS.txt`. The source archive includes the exact tracked product files, vendored GrandOrgue/ZitaConvolver, every pinned dependency archive and patch, licenses and rebuild instructions. Build tools and Apple's SDK/system libraries are supplied separately. No samples, local strategy, QA fixtures or build products are included.
+
+Each AU build embeds `BuildSource.json` before signing. Assembly compares that snapshot with the current checkout, verifies dependency receipts and all source archive checksums, and rejects stale builds, missing sources, altered libraries, sanitized builds and missing license notices. The source cache must contain the archives and patch downloaded by `build_dependencies.py`; assembly works offline and rejects incomplete caches. The packaged ZIP and PKG are extracted locally and checked for signatures, binary/library hashes, architecture and installer minimum OS. The source archive is read back and checked against the build snapshot.
+
+Use a new output directory under ignored `build/` or outside the checkout. Final artifacts appear only after all checks pass; existing outputs are never replaced. A clean working tree is required by default. For development validation, `--allow-dirty` permits tracked edits and marks the output **local QA only**; new product files must still be staged before building so the snapshot includes them. A build made before a commit may be used after committing if its source bytes match exactly; both build-time and release commit information are retained.
+
+This command neither installs the AU nor creates a GitHub release. It preserves the current signing status: ad-hoc component, unsigned installer, no notarization. Publishing, Developer ID signing and notarization are separate steps.
+
 ## Share with friends
 
 Share a compatible component together with its license notices and access to the complete corresponding source, or share this repository for friends who want to build it themselves.
