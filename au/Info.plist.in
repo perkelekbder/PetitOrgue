@@ -6,7 +6,7 @@
 <key>CFBundleName</key><string>Petit Orgue</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleShortVersionString</key><string>0.1.2</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>AudioComponents</key><array><dict>
 <key>type</key><string>aumu</string>
 <key>subtype</key><string>PtOg</string>

@@ -32,6 +32,18 @@ std::uint64_t acquireControlSession() noexcept {
   while(value && !nextControlSession.compare_exchange_weak(value,value+1,std::memory_order_relaxed)){}
   return value;
 }
+InstrumentHost::Prepared prepareOrgan(const InstrumentHost &host,const std::string &path,const HostSettings &settings,
+    const Registration *registration,const std::optional<api::OrganIdentity> &expected,
+    std::optional<api::OrganIdentity> &identity,LoadControl *control=nullptr) {
+  if(path.empty()){identity.reset();return host.prepareUnload();}
+  auto before=api::readOrganIdentity(path,control);
+  if(expected && *expected!=before)
+    throw std::runtime_error("The organ definition differs from the one saved in this project. Saved controls were not applied.");
+  auto prepared=host.prepare(path,settings,registration,control);
+  if(api::readOrganIdentity(path,control)!=before)
+    throw std::runtime_error("The organ definition changed during loading. Try loading it again.");
+  identity=std::move(before);return prepared;
+}
 struct Unit {
   enum class LoadPhase {Queued,Preparing,Finalizing,Succeeded,Selected,Cancelled,Failed};
   struct LoadJob {
@@ -53,6 +65,7 @@ struct Unit {
     std::string path,token,name;
     api::Routing routing=api::defaultRouting();
     std::optional<Registration> registration;
+    std::optional<api::OrganIdentity> identity;
     std::uint64_t session=0,configured=0,installed=0,completed=0,total=0,restore=0;
     std::uint64_t residentBytes=0;
     Float64 tail=0;
@@ -78,6 +91,7 @@ struct Unit {
   std::string presetName="Petit Orgue Configuration";
   std::uint64_t stateRestoreRevision=0; // Distinguish host recall from a new edit.
   std::optional<Registration> registration;
+  std::optional<api::OrganIdentity> identity;
   std::optional<InstrumentInfo> metadata;
   std::uint64_t configuredGeneration=0,residencyGeneration=0;
   std::uint64_t controlSession=0;
@@ -110,7 +124,7 @@ struct Unit {
   api::PropertyListeners::Mask observeNotifications() {
     std::lock_guard lock(configurationMutex);if(stopping)return 0;
     captureRegistration();
-    ObservedState next;next.valid=true;next.path=path;next.name=presetName;next.routing=routing;next.registration=registration;
+    ObservedState next;next.valid=true;next.path=path;next.name=presetName;next.routing=routing;next.registration=registration;next.identity=identity;
     next.restore=stateRestoreRevision;next.session=controlSession;next.configured=configuredGeneration;next.installed=host ? host->installedGeneration() : 0;
     next.offline=offlineRender.load(std::memory_order_relaxed);next.tail=tailEstimate;next.rate=format.mSampleRate;next.maximum=maxFrames;next.error=lastError.load();next.residentBytes=metadata ? metadata->residentSampleBytes : 0;
     if(loadJob){next.hasJob=true;next.token=loadJob->token;next.phase=loadJob->phase;next.loadError=loadJob->error;next.completed=loadJob->progress.completed.load();next.total=loadJob->progress.total.load();}
@@ -120,7 +134,7 @@ struct Unit {
     const bool pathChanged=first || next.path!=observed.path;
     if(pathChanged)result|=L::bit(api::organPath);
     if(route)result|=L::bit(api::midiRouting);
-    const bool savedChange=pathChanged || route || next.registration!=observed.registration || next.name!=observed.name;
+    const bool savedChange=pathChanged || route || next.registration!=observed.registration || next.name!=observed.name || next.identity!=observed.identity;
     if(savedChange)result|=L::bit(kAudioUnitProperty_ClassInfo)|L::bit(kAudioUnitProperty_ClassInfoFromDocument);
     // Logic's AU bridge observes PresentPreset, not ClassInfo. The user
     // preset's contents changed even when its displayed name is unchanged.
@@ -187,7 +201,8 @@ struct Unit {
       if(!job)continue;
       try {
         job->progress.check();InstrumentHost builder(job->settings);
-        auto prepared=job->path.empty() ? builder.prepareUnload() : builder.prepare(job->path,job->settings,nullptr,&job->progress);
+        std::optional<api::OrganIdentity> nextIdentity;
+        auto prepared=prepareOrgan(builder,job->path,job->settings,nullptr,{},nextIdentity,&job->progress);
         auto values=prepared.registration();auto info=prepared.instrumentInfo();auto pathCopy=job->path;
         job->progress.check();
         {
@@ -195,7 +210,7 @@ struct Unit {
           if(stopping || job!=loadJob || job->progress.cancelled.load() || job->session!=controlSession || !initialized.load())continue;
           const auto result=host->tryPublish(prepared);
           if(result.status!=PublishStatus::Queued){job->phase=LoadPhase::Failed;job->error=kAudioUnitErr_CannotDoInCurrentContext;}
-          else {path=std::move(pathCopy);registration=std::move(values);metadata=std::move(info);retainTailEstimate();configuredGeneration=result.generation;job->generation=result.generation;
+          else {path=std::move(pathCopy);identity=std::move(nextIdentity);registration=std::move(values);metadata=std::move(info);retainTailEstimate();configuredGeneration=result.generation;job->generation=result.generation;
             residencyGeneration=metadata && metadata->residentSampleBytes<metadata->sampleMemoryBytes ? result.generation : 0;
             job->phase=residencyGeneration ? LoadPhase::Finalizing : LoadPhase::Succeeded;}
         }
@@ -230,14 +245,15 @@ struct Unit {
     }
     return status==HostStatus::StaleGeneration ? HostStatus::Ok : status;
   }
-  OSStatus configure(std::string nextPath,const api::Routing &nextRouting,std::optional<Registration> nextRegistration={}) {
+  OSStatus configure(std::string nextPath,const api::Routing &nextRouting,std::optional<Registration> nextRegistration={},std::optional<api::OrganIdentity> nextIdentity={}) {
     std::uint64_t generation=0;
     std::optional<InstrumentInfo> nextMetadata;
     if(initialized.load(std::memory_order_acquire)) {
       host->collectRetired();
       LoadControl control;
       if(metadata)control.replacingResidentBytes=metadata->residentSampleBytes;
-      auto prepared=nextPath.empty() ? host->prepareUnload() : host->prepare(nextPath,settings(nextRouting),nextRegistration ? &*nextRegistration : nullptr,&control);
+      const auto expected=nextIdentity;
+      auto prepared=prepareOrgan(*host,nextPath,settings(nextRouting),nextRegistration ? &*nextRegistration : nullptr,expected,nextIdentity,&control);
       nextRegistration=prepared.registration();
       nextMetadata=prepared.instrumentInfo();
       host->collectRetired();
@@ -246,7 +262,7 @@ struct Unit {
       generation=result.generation;
     }
     if(loadJob && loadJob->phase==LoadPhase::Finalizing)loadJob->phase=LoadPhase::Succeeded;
-    invalidateLoad(true);path=std::move(nextPath);routing=nextRouting;registration=std::move(nextRegistration);metadata=std::move(nextMetadata);retainTailEstimate();configuredGeneration=generation;residencyGeneration=metadata && metadata->residentSampleBytes<metadata->sampleMemoryBytes ? generation : 0;return noErr;
+    invalidateLoad(true);path=std::move(nextPath);identity=std::move(nextIdentity);routing=nextRouting;registration=std::move(nextRegistration);metadata=std::move(nextMetadata);retainTailEstimate();configuredGeneration=generation;residencyGeneration=metadata && metadata->residentSampleBytes<metadata->sampleMemoryBytes ? generation : 0;return noErr;
   }
   void clearEvents() noexcept {
     epoch.fetch_add(1,std::memory_order_acq_rel);
@@ -282,10 +298,10 @@ OSStatus initialize(void *self) noexcept {
     const bool deferred=u.loadJob && u.loadJob->phase==Unit::LoadPhase::Selected && u.loadJob->path==u.path;
     u.invalidateLoad();
     auto h=std::make_unique<InstrumentHost>(u.settings());
-    auto registration=u.registration;std::uint64_t generation=0;
+    auto registration=u.registration;auto identity=u.identity;std::uint64_t generation=0;
     std::optional<InstrumentInfo> metadata;
     if(!u.path.empty() && !deferred) {
-      auto prepared=h->prepare(u.path,u.settings(),registration ? &*registration : nullptr);registration=prepared.registration();
+      auto prepared=prepareOrgan(*h,u.path,u.settings(),registration ? &*registration : nullptr,u.identity,identity);registration=prepared.registration();
       metadata=prepared.instrumentInfo();
       const auto result=h->tryPublish(prepared);if(result.status!=PublishStatus::Queued)return kAudioUnitErr_FailedInitialization;generation=result.generation;
     }
@@ -293,14 +309,14 @@ OSStatus initialize(void *self) noexcept {
     const auto session=acquireControlSession();if(!session)return kAudioUnitErr_FailedInitialization;
     if(!u.loader.joinable())u.loader=std::thread([owner=&u]{owner->loadLoop();});
     u.host=std::move(h);u.output=std::move(output);u.queue.resetOffline();u.pendingCount=0;
-    u.registration=std::move(registration);u.configuredGeneration=generation;
+    u.registration=std::move(registration);u.identity=std::move(identity);u.configuredGeneration=generation;
     u.metadata=std::move(metadata);u.retainTailEstimate();u.residencyGeneration=u.metadata && u.metadata->residentSampleBytes<u.metadata->sampleMemoryBytes ? generation : 0;
     u.controlSession=session;
     u.epoch.store(1);u.cached=false;u.lastError.store(noErr);u.diagnostics.resetOffline();
     u.initialized.store(true,std::memory_order_release);
     if(deferred) {
       // Start silent; accept the selected path only when preparation succeeds.
-      u.path.clear();u.loadJob->settings=u.settings();u.loadJob->session=session;
+      u.path.clear();u.identity.reset();u.loadJob->settings=u.settings();u.loadJob->session=session;
       u.loadJob->phase=Unit::LoadPhase::Queued;u.loaderWake.notify_one();
     }
     return noErr;
@@ -447,7 +463,7 @@ OSStatus getProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     case kAudioUnitProperty_ClassInfo:
     case kAudioUnitProperty_ClassInfoFromDocument: {
       if(u.captureRegistration()!=HostStatus::Ok)return kAudioUnitErr_CannotDoInCurrentContext;
-      auto value=api::state::encode(u.path,u.routing,u.registration,u.presetName);return put(data,size,value);
+      auto value=api::state::encode(u.path,u.routing,u.registration,u.presetName,u.identity);return put(data,size,value);
     }
     case kAudioUnitProperty_ElementCount:return put(data,size,UInt32(scope==kAudioUnitScope_Input ? 0 : 1));
     case kAudioUnitProperty_StreamFormat:return put(data,size,u.format);
@@ -561,7 +577,7 @@ OSStatus setProperty(void *self,AudioUnitPropertyID id,AudioUnitScope scope,Audi
     if(id==kAudioUnitProperty_ClassInfo || id==kAudioUnitProperty_ClassInfoFromDocument) {
       CFDictionaryRef value;std::memcpy(&value,data,sizeof(value));api::state::Configuration next;
       if(!api::state::decode(value,next))return kAudioUnitErr_InvalidPropertyValue;
-      const auto status=u.configure(std::move(next.path),next.routing,std::move(next.registration));
+      const auto status=u.configure(std::move(next.path),next.routing,std::move(next.registration),std::move(next.identity));
       if(!status){u.presetName=std::move(next.name);++u.stateRestoreRevision;}return status;
     }
     if(id==api::collectRetired) {

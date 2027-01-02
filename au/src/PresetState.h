@@ -2,6 +2,7 @@
 #pragma once
 #include "PetitOrgueAU.h"
 #include "petitorgue/Registration.h"
+#include "OrganIdentity.h"
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -11,7 +12,7 @@
 namespace petitorgue::au::state {
 struct Release {void operator()(CFTypeRef p) const noexcept {if(p)CFRelease(p);}};
 template<class T> using Owned=std::unique_ptr<std::remove_pointer_t<T>,Release>;
-struct Configuration {std::string path,name="Petit Orgue Configuration";Routing routing=defaultRouting();std::optional<Registration> registration;};
+struct Configuration {std::string path,name="Petit Orgue Configuration";Routing routing=defaultRouting();std::optional<Registration> registration;std::optional<OrganIdentity> identity;};
 inline bool readValues(CFTypeRef value,std::vector<std::uint8_t> &values,unsigned maximum) {
   if(!value || CFGetTypeID(value)!=CFArrayGetTypeID())return false;
   auto array=static_cast<CFArrayRef>(value);const auto count=CFArrayGetCount(array);
@@ -75,11 +76,22 @@ inline bool decode(CFTypeRef object,Configuration &result) {
   Configuration next;
   if(CFDictionaryContainsKey(root,CFSTR(kAUPresetNameKey)) && !readText(CFDictionaryGetValue(root,CFSTR(kAUPresetNameKey)),next.name))return false;
   const bool legacy=equals(data,CFSTR("PetitOrgueStateVersion"),1);
-  const bool hasCouplers=equals(data,CFSTR("PetitOrgueStateVersion"),4);
+  const bool identified=equals(data,CFSTR("PetitOrgueStateVersion"),5);
+  const bool hasCouplers=identified || equals(data,CFSTR("PetitOrgueStateVersion"),4);
   if(legacy && CFDictionaryContainsKey(data,CFSTR("Registration")))return false;
   if((!legacy && !hasCouplers && !equals(data,CFSTR("PetitOrgueStateVersion"),2) && !equals(data,CFSTR("PetitOrgueStateVersion"),3)) || !readPath(CFDictionaryGetValue(data,CFSTR("OrganPath")),next.path) ||
      !readChannels(CFDictionaryGetValue(data,CFSTR("ManualForChannel")),next.routing.manual,127) ||
      !readChannels(CFDictionaryGetValue(data,CFSTR("EnclosureForChannel")),next.routing.enclosure,65535))return false;
+  if(identified) {
+    auto object=CFDictionaryGetValue(data,CFSTR("OrganIdentity"));
+    if(next.path.empty() || !object || CFGetTypeID(object)!=CFDictionaryGetTypeID())return false;
+    auto identity=static_cast<CFDictionaryRef>(object);OrganIdentity value;
+    auto algorithm=CFDictionaryGetValue(identity,CFSTR("Algorithm"));
+    if(!equals(identity,CFSTR("Version"),1) || !algorithm || !CFEqual(algorithm,CFSTR("SHA-256")) ||
+       !readText(CFDictionaryGetValue(identity,CFSTR("DefinitionSHA256")),value.definitionSHA256) ||
+       !validIdentityDigest(value.definitionSHA256))return false;
+    next.identity=std::move(value);
+  }
   if(!legacy) {
     auto value=CFDictionaryGetValue(data,CFSTR("Registration"));
     if(!value)return false;
@@ -118,7 +130,7 @@ inline CFArrayRef values(const std::vector<std::uint8_t> &values) {
   for(auto v:values) {std::int64_t value=v;Owned<CFNumberRef> n(CFNumberCreate(kCFAllocatorDefault,kCFNumberSInt64Type,&value));if(!n)throw std::bad_alloc();CFArrayAppendValue(array.get(),n.get());}
   auto result=CFArrayCreateCopy(kCFAllocatorDefault,array.get());if(!result)throw std::bad_alloc();return result;
 }
-inline CFDictionaryRef encode(const std::string &path,const Routing &routing,const std::optional<Registration> &registration,const std::string &presetName) {
+inline CFDictionaryRef encode(const std::string &path,const Routing &routing,const std::optional<Registration> &registration,const std::string &presetName,const std::optional<OrganIdentity> &identity={}) {
   Owned<CFMutableDictionaryRef> root(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
   Owned<CFMutableDictionaryRef> data(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
   if(!root || !data)throw std::bad_alloc();
@@ -128,11 +140,19 @@ inline CFDictionaryRef encode(const std::string &path,const Routing &routing,con
   CFDictionarySetValue(root.get(),CFSTR(kAUPresetNameKey),preset.get());
   int stateVersion=4;
   if(registration && !registration->hasCouplers)stateVersion=registration->hasStops ? 3 : 2;
+  if(identity)stateVersion=5;
   number(data.get(),CFSTR("PetitOrgueStateVersion"),stateVersion);
   Owned<CFStringRef> name(CFStringCreateWithCString(kCFAllocatorDefault,path.c_str(),kCFStringEncodingUTF8));
   Owned<CFArrayRef> manual(channels(routing.manual)),enclosure(channels(routing.enclosure));if(!name)throw std::bad_alloc();
   CFDictionarySetValue(data.get(),CFSTR("OrganPath"),name.get());CFDictionarySetValue(data.get(),CFSTR("ManualForChannel"),manual.get());
   CFDictionarySetValue(data.get(),CFSTR("EnclosureForChannel"),enclosure.get());
+  if(identity) {
+    Owned<CFMutableDictionaryRef> value(CFDictionaryCreateMutable(nullptr,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
+    Owned<CFStringRef> digest(CFStringCreateWithCString(nullptr,identity->definitionSHA256.c_str(),kCFStringEncodingUTF8));
+    if(!value || !digest)throw std::bad_alloc();
+    number(value.get(),CFSTR("Version"),1);CFDictionarySetValue(value.get(),CFSTR("Algorithm"),CFSTR("SHA-256"));
+    CFDictionarySetValue(value.get(),CFSTR("DefinitionSHA256"),digest.get());CFDictionarySetValue(data.get(),CFSTR("OrganIdentity"),value.get());
+  }
   if(registration) {
     Owned<CFMutableDictionaryRef> r(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));if(!r)throw std::bad_alloc();
     Owned<CFArrayRef> switches(values(registration->switches)),expression(values(registration->expression));

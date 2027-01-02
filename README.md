@@ -128,9 +128,11 @@ Console support is partial: generated GrandOrgue layouts, separate image masks, 
 
 Save your Logic project to retain the organ path, routing, stop, coupler and switch states, and expression values. Changes to stops, couplers, switches and expression notify Logic that the project needs saving.
 
-Existing project states from versions one through three remain readable. Version-four state adds coupler values and requires the updated plug-in.
+Existing project states from versions one through four remain readable. Successfully loaded organs now save version-five state with a durable definition identity alongside the absolute path. That identity is a versioned SHA-256 fingerprint of the exact `.organ` bytes, so an unchanged definition keeps its identity when copied, moved or renamed. It does not fingerprint the samples or prove that two sample libraries are identical. Editing the definition, including comments or whitespace, changes its identity.
 
-Organ paths are currently absolute. If you move a project to another Mac or relocate a sample set, copy the organ and all its samples separately, then select its new `.organ` location and save the project again.
+The fingerprint is cached during organ preparation; saving state and rendering audio do not read files. Recall of an identified state checks the definition before applying saved controls. A mismatch or load failure leaves the previous configuration unchanged. A state restored before initialization retains its saved identity and registration even if initialization fails. Legacy states and unvalidated file selections remain without an identity until a successful load; reading or upgrading a project does not itself mark it dirty. Version-five states require the updated plug-in.
+
+Organ paths are still absolute. Automatic locating and a registration-preserving **Locate organ…** action are not implemented yet. Selecting and loading an organ is a new load using its default registration. Keep the original project and sample set available when moving them until relinking support is added.
 
 ## Polyphony and output level
 
